@@ -7,6 +7,7 @@ import {
   StyleSheet,
   View,
   useWindowDimensions,
+  type LayoutChangeEvent,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
   type ScrollViewInstance,
@@ -41,6 +42,7 @@ import { HubFallbackArt } from "@/components/hub/HubFallbackArt";
 import {
   HUB_TOP_GAP,
   hasMyanmar,
+  homeHeroCardSize,
   useHubChromeHeight,
   useHubHeroMinHeight,
   type HubHeroVariant,
@@ -159,7 +161,7 @@ export interface HubHeroSlide {
   primary?: HubHeroPrimary | null;
   secondary?: HubHeroSecondary | null;
   info?: HubHeroIconAction | null;
-  /** Cover hero: tapping the book opens it (usually the same as Details). */
+  /** Opens the book cover or a poster slide without separate actions. */
   onOpen?: () => void;
   /**
    * Home's promo slides. All optional and additive — a hub slide sets none.
@@ -172,6 +174,10 @@ export interface HubHeroSlide {
   note?: HubHeroNote | null;
   extra?: ReactNode;
   blurbLines?: number;
+  /** Give the promotional artwork depth as its slide comes into view. */
+  animateArt?: boolean;
+  /** A short disclosure shown over the artwork. */
+  artLabel?: string;
 }
 
 /** What the hero says when there is nothing to feature (an empty catalogue). */
@@ -182,21 +188,28 @@ export interface HubHeroEmpty {
   message: string;
   /** Picks the drawn backdrop — the hub's kind, so it is the same picture every time. */
   seed: string;
+  art?: ReactNode;
 }
 
 interface Props {
   /**
-   * Up to five on the hubs (Home's showcase mixes in its promo slides, a
-   * dozen at most). One slide = no pager; none = the EMPTY hero (`empty`) —
+   * One slide has no pager. An empty list renders the EMPTY hero (`empty`) —
    * the same height and scrims over a drawn backdrop, never a bare band.
    */
   slides: HubHeroSlide[];
   variant?: HubHeroVariant;
+  presentation?: "fullBleed" | "card" | "adCard" | "bookCard";
+  /** Lets another Home card match a Movies card that grew with its content. */
+  cardMinHeight?: number;
   /** The carousel's name, spoken with each slide's position ("Featured movies"). */
   accessibilityLabel: string;
   empty: HubHeroEmpty;
   /** The page's scroll offset (useHubScroll().scrollY): the pager stops while the hero is scrolled away. */
   scrollY?: SharedValue<number>;
+  /** Top of the carousel in scroll content when it does not start the page. */
+  scrollTop?: number;
+  /** Reports the artwork frame's size. */
+  onFrameLayout?: (event: LayoutChangeEvent) => void;
   /**
    * Told the slide on screen (0 on first paint, then every change). Optional
    * and additive: the Books hub uses it to ask for the reading progress of the
@@ -210,10 +223,8 @@ interface Props {
   paused?: boolean;
   /**
    * "segments" (default): the story pager laid over the slide's foot.
-   * "dots" (Home showcase, HomeMobile.dc.html): a row UNDER the hero — a
-   * previous arrow, one 44pt dot per slide (the current one a 22pt crimson
-   * bar), a next arrow; with more slides than dots fit, "3 / 12" between the
-   * arrows instead. Same clock and the same pauses either way.
+   * "dots": 44pt controls on Home's artwork. A counter and arrows take over
+   * when the dots don't fit. Both modes share the same carousel and clock.
    */
   pager?: "segments" | "dots";
 }
@@ -227,6 +238,10 @@ const PAGER_BOTTOM = 16;
 const PAGER_RESERVE = PAGER_BOTTOM + PAGER_TARGET + 6;
 /** No pager: the copy sits where the board puts it, 26pt off the foot. */
 const NO_PAGER_RESERVE = 26;
+const CARD_BOTTOM_RESERVE = 16;
+const CARD_TOP_RESERVE = 74;
+const AD_CARD_TOP_RESERVE = 30;
+const DOT_COUNTER_WIDTH = 52;
 /**
  * The top scrim (the boards' 180pt, ground at 78% fading to clear): the
  * hero runs under the status bar, the Media bar and its chip row, so the
@@ -255,6 +270,7 @@ const COVER_FOOT = [
   withAlpha(theme.colors.background, 0.86),
   theme.colors.background,
 ] as const;
+const HOME_MOVIE_FOOT = ["#10061000", "#10061033", "#100610ED"] as const;
 /** The empty hero's title: smaller than a slide's, it is a message and not a name. */
 const EMPTY_TITLE_SIZE = 30;
 const EMPTY_TITLE_LINE = 36;
@@ -288,17 +304,30 @@ const EMPTY_TITLE_LINE_MYANMAR = 48;
 export function HubHero({
   slides,
   variant = "poster",
+  presentation = "fullBleed",
+  cardMinHeight,
   accessibilityLabel,
   empty,
   scrollY,
+  scrollTop,
+  onFrameLayout,
   onIndexChange,
   paused = false,
   pager = "segments",
 }: Props) {
   const { t, language } = useLanguage();
-  const { width, fontScale } = useWindowDimensions();
-  const minHeight = useHubHeroMinHeight(variant);
+  const { width: windowWidth, height: windowHeight, fontScale } = useWindowDimensions();
+  const fullBleedHeight = useHubHeroMinHeight(variant);
   const chromeHeight = useHubChromeHeight();
+  const card = presentation !== "fullBleed";
+  const adCard = presentation === "adCard";
+  const bookCard = presentation === "bookCard";
+  const startPager = adCard || bookCard;
+  const cardSize = homeHeroCardSize(windowWidth, windowHeight, theme.layout.screenPadding);
+  const width = card ? cardSize.width : windowWidth;
+  const adHeight = Math.round(windowHeight * (2 / 3));
+  const minHeight = card ? Math.max(cardMinHeight ?? 0, adCard ? adHeight : cardSize.height) : fullBleedHeight;
+  const cardPlacement = card ? [styles.cardPlacement, { width }] : undefined;
   const reduceMotion = useReducedMotion();
   const isFocused = useIsFocused();
   const scrollRef = useRef<ScrollViewInstance>(null);
@@ -343,17 +372,26 @@ export function HubHero({
   }, [isFocused, appActive, paused]);
 
   useAnimatedReaction(
-    () => (scrollY ? scrollY.value > minHeight * 0.75 : false),
+    () => {
+      if (!scrollY) return false;
+      const offset = scrollY.value;
+      if (scrollTop === undefined) return offset > minHeight * 0.75;
+      return (
+        offset + chromeHeight > scrollTop + minHeight * 0.75 ||
+        offset + windowHeight < scrollTop + minHeight * 0.25
+      );
+    },
     (now, previous) => {
       if (now !== previous) runOnJS(setOffscreen)(now);
     },
-    [scrollY, minHeight],
+    [scrollY, scrollTop, minHeight, chromeHeight, windowHeight],
   );
 
   /** The pager runs on its own at all. */
   const autoplay = count > 1 && !reduceMotion && !screenReader;
   /** …and is running right now. */
-  const running = autoplay && isFocused && appActive && !paused && !touching && !offscreen;
+  const visible = isFocused && appActive && !paused && !offscreen;
+  const running = autoplay && visible && !touching;
 
   /** 0 → 1 across the current slide's 7s. */
   const progress = useSharedValue(0);
@@ -434,8 +472,9 @@ export function HubHero({
   /* ---- the pinned Media chrome over the art ---- */
   // The copy (or the cover) starts below the bar and the chip row; the top
   // scrim covers them and fades out a little further down.
-  const topReserve = chromeHeight + HUB_TOP_GAP;
-  const topScrimHeight = chromeHeight + TOP_SCRIM_TAIL;
+  const cardTopReserve = CARD_TOP_RESERVE * Math.min(fontScale, TITLE_MAX_SCALE);
+  const topReserve = card ? (adCard ? AD_CARD_TOP_RESERVE : cardTopReserve) : chromeHeight + HUB_TOP_GAP;
+  const topScrimHeight = card ? TOP_SCRIM_TAIL : chromeHeight + TOP_SCRIM_TAIL;
 
   /*
    * Every slide is as tall as the tallest one. The paged row usually
@@ -445,7 +484,7 @@ export function HubHero({
    * height, the slide set), so it cannot oscillate; a new key starts over
    * from the board's height.
    */
-  const measureKey = `${width}|${fontScale}|${language}|${topReserve}|${slides.map((s) => s.key).join(",")}`;
+  const measureKey = `${width}|${minHeight}|${fontScale}|${language}|${topReserve}|${slides.map((s) => s.key).join(",")}`;
   const [tallest, setTallest] = useState({ key: measureKey, height: 0 });
   const measuredTallest = tallest.key === measureKey ? tallest.height : 0;
   const onSlideLayout = useCallback(
@@ -459,63 +498,87 @@ export function HubHero({
 
   if (count === 0) {
     return (
-      <EmptyHero
-        empty={empty}
-        cover={variant === "cover"}
-        minHeight={minHeight}
-        topReserve={topReserve}
-        topScrimHeight={topScrimHeight}
-      />
+      <View style={cardPlacement}>
+        <View style={card ? styles.cardFrame : undefined} onLayout={onFrameLayout}>
+          <EmptyHero
+            empty={empty}
+            cover={variant === "cover"}
+            minHeight={minHeight}
+            topReserve={topReserve}
+            topScrimHeight={topScrimHeight}
+          />
+        </View>
+        {card && <View pointerEvents="none" style={styles.cardOutline} />}
+      </View>
     );
   }
 
   /** Two buttons and a square side by side stop fitting on a narrow phone or at large text. */
-  const stacked = width < 360 || fontScale >= 1.3;
+  const stacked = width < (card ? 324 : 360) || fontScale >= 1.3;
   const dots = pager === "dots";
-  const bottomReserve = count > 1 && !dots ? PAGER_RESERVE : NO_PAGER_RESERVE;
+  const inlineDots = card && dots && count > 1;
+  const cardDotWidth = adCard ? width - 24 : width * (bookCard ? 0.6 : 0.44);
+  const dotWidth = card ? cardDotWidth : width - theme.layout.screenPadding * 2 - PAGER_TARGET * 2;
+  const dotsFit = count * PAGER_TARGET <= dotWidth;
+  const movieTitleReserve = inlineDots && !startPager
+    ? (dotsFit ? count * PAGER_TARGET : PAGER_TARGET * 2 + DOT_COUNTER_WIDTH)
+    : 0;
+  const bottomReserve = count > 1 && !dots
+    ? PAGER_RESERVE
+    : inlineDots && startPager ? PAGER_TARGET + 5 : card ? CARD_BOTTOM_RESERVE : NO_PAGER_RESERVE;
   const slideHeight = Math.max(minHeight, measuredTallest);
 
   return (
-    <View>
-      <ScrollView
-        ref={scrollRef}
-        horizontal
-        pagingEnabled
-        bounces={false}
-        scrollEnabled={count > 1}
-        showsHorizontalScrollIndicator={false}
-        disableIntervalMomentum
-        onMomentumScrollEnd={onMomentumScrollEnd}
-        onTouchStart={() => setTouching(true)}
-        onTouchEnd={() => setTouching(false)}
-        onTouchCancel={() => setTouching(false)}
-        onScrollEndDrag={() => setTouching(false)}
-      >
-        {slides.map((slide, i) => (
-          <HeroSlide
-            key={slide.key}
-            slide={slide}
-            index={i}
-            count={count}
-            active={i === current}
-            variant={variant}
-            width={width}
-            minHeight={slideHeight}
-            onMeasure={onSlideLayout}
-            topReserve={topReserve}
-            bottomReserve={bottomReserve}
-            topScrimHeight={topScrimHeight}
-            stacked={stacked}
-            carouselLabel={accessibilityLabel}
-          />
-        ))}
-      </ScrollView>
+    <View style={cardPlacement}>
+      <View style={card ? styles.cardFrame : undefined} onLayout={onFrameLayout}>
+        <ScrollView
+          ref={scrollRef}
+          horizontal
+          pagingEnabled
+          bounces={false}
+          scrollEnabled={count > 1}
+          showsHorizontalScrollIndicator={false}
+          disableIntervalMomentum
+          onMomentumScrollEnd={onMomentumScrollEnd}
+          onTouchStart={() => setTouching(true)}
+          onTouchEnd={() => setTouching(false)}
+          onTouchCancel={() => setTouching(false)}
+          onScrollEndDrag={() => setTouching(false)}
+        >
+          {slides.map((slide, i) => (
+            <HeroSlide
+              key={slide.key}
+              slide={slide}
+              index={i}
+              count={count}
+              active={i === current}
+              playArtMotion={slide.animateArt === true && i === current && visible && !reduceMotion && !screenReader}
+              card={card}
+              adCard={adCard}
+              bookCard={bookCard}
+              variant={variant}
+              width={width}
+              minHeight={slideHeight}
+              onMeasure={onSlideLayout}
+              topReserve={topReserve}
+              bottomReserve={bottomReserve}
+              topScrimHeight={topScrimHeight}
+              movieTitleReserve={movieTitleReserve}
+              stacked={stacked}
+              carouselLabel={accessibilityLabel}
+            />
+          ))}
+        </ScrollView>
+        {card && <View pointerEvents="none" style={styles.cardOutline} />}
+      </View>
 
       {count > 1 && dots && (
         <DotsPager
           count={count}
           current={current}
-          width={width}
+          placement={card ? (startPager ? "start" : "end") : undefined}
+          activeColor={bookCard ? "#D3ECCE" : adCard ? theme.colors.text : undefined}
+          fits={dotsFit}
           labels={slides.map((slide, i) => slideLabel(t, i, count, slide.title))}
           onPick={goTo}
           onPrevious={() => goTo(indexRef.current - 1)}
@@ -562,7 +625,7 @@ function EmptyHero({
   return (
     <View style={[styles.emptyHero, { minHeight }]}>
       <View style={styles.art} pointerEvents="none">
-        <HubFallbackArt seed={empty.seed} format="hero" />
+        {empty.art ?? <HubFallbackArt seed={empty.seed} format="hero" />}
         {cover && <View style={[StyleSheet.absoluteFill, styles.coverWash]} />}
         <LinearGradient
           colors={TOP_SCRIM}
@@ -606,6 +669,10 @@ interface SlideProps {
   index: number;
   count: number;
   active: boolean;
+  playArtMotion: boolean;
+  card: boolean;
+  adCard: boolean;
+  bookCard: boolean;
   variant: HubHeroVariant;
   width: number;
   minHeight: number;
@@ -614,6 +681,7 @@ interface SlideProps {
   topReserve: number;
   bottomReserve: number;
   topScrimHeight: number;
+  movieTitleReserve: number;
   stacked: boolean;
   carouselLabel: string;
 }
@@ -623,6 +691,10 @@ const HeroSlide = memo(function HeroSlide({
   index,
   count,
   active,
+  playArtMotion,
+  card,
+  adCard,
+  bookCard,
   variant,
   width,
   minHeight,
@@ -630,12 +702,16 @@ const HeroSlide = memo(function HeroSlide({
   topReserve,
   bottomReserve,
   topScrimHeight,
+  movieTitleReserve,
   stacked,
   carouselLabel,
 }: SlideProps) {
   const { t } = useLanguage();
   const cover = variant === "cover";
+  const movieCard = card && !adCard && !bookCard;
+  const moviePaddingEnd = movieTitleReserve > 0 ? movieTitleReserve + 19 : 16;
   const coverWidth = Math.round(Math.min(180, width * 0.46));
+  const [failedImage, setFailedImage] = useState<string | null>(null);
 
   const position = t.hub.slidePosition.replace("{n}", String(index + 1)).replace("{total}", String(count));
   const accessLabel = slide.accessType ? (slide.accessType === "FREE" ? t.movie.free : t.movie.premium) : null;
@@ -648,47 +724,58 @@ const HeroSlide = memo(function HeroSlide({
   const tagRowLabel = [lead, badge?.label ?? null, slide.isNew ? t.movie.newBadge : null, accessLabel, ...tags, slide.kicker ?? null]
     .filter(Boolean)
     .join(", ");
+  const imageUrl = slide.imageUrl;
+  const artwork = imageUrl && imageUrl !== failedImage ? (
+    <Image
+      source={{ uri: imageUrl }}
+      style={StyleSheet.absoluteFill}
+      contentFit="cover"
+      blurRadius={cover ? 28 : 0}
+      transition={220}
+      cachePolicy="memory-disk"
+      priority={index === 0 ? "high" : "normal"}
+      onError={card ? () => setFailedImage(imageUrl) : undefined}
+      accessible={false}
+    />
+  ) : slide.art ?? <HubFallbackArt seed={slide.key} format="hero" />;
+  const foot = cover ? COVER_FOOT : card ? HOME_MOVIE_FOOT : POSTER_FOOT;
+  const myanmarTitle = hasMyanmar(slide.title);
+  const opensPoster = !cover && slide.onOpen && !slide.primary && !slide.secondary && !slide.info;
+  const slideFrame = {
+    style: [styles.slide, { width, minHeight }],
+    onLayout: (event: LayoutChangeEvent) => onMeasure(event.nativeEvent.layout.height),
+    // The pager and swipes move the only accessible slide into view.
+    accessibilityElementsHidden: !active,
+    importantForAccessibility: active ? ("auto" as const) : ("no-hide-descendants" as const),
+  };
 
-  return (
-    <View
-      style={[styles.slide, { width, minHeight }]}
-      onLayout={(event) => onMeasure(event.nativeEvent.layout.height)}
-      // Only the slide on screen is in the accessibility tree; the pager and a
-      // swipe are how a screen-reader user moves between them.
-      accessibilityElementsHidden={!active}
-      importantForAccessibility={active ? "auto" : "no-hide-descendants"}
-    >
+  const content = (
+    <>
       <View style={styles.art} pointerEvents="none">
-        {slide.imageUrl ? (
-          <Image
-            source={{ uri: slide.imageUrl }}
-            style={StyleSheet.absoluteFill}
-            contentFit="cover"
-            blurRadius={cover ? 28 : 0}
-            transition={220}
-            cachePolicy="memory-disk"
-            priority={index === 0 ? "high" : "normal"}
-            accessible={false}
-          />
-        ) : slide.art ? (
-          slide.art
-        ) : (
-          <HubFallbackArt seed={slide.key} format="hero" />
-        )}
+        {slide.animateArt ? <PromoArtwork playing={playArtMotion}>{artwork}</PromoArtwork> : artwork}
         {cover && <View style={[StyleSheet.absoluteFill, styles.coverWash]} />}
-        <LinearGradient
-          colors={TOP_SCRIM}
-          locations={TOP_SCRIM_STOPS}
-          style={[styles.topScrim, { height: topScrimHeight }]}
-        />
-        <LinearGradient
-          colors={cover ? COVER_FOOT : POSTER_FOOT}
-          locations={cover ? [0, 0.48, 1] : [0, 0.52, 1]}
-          style={[styles.footScrim, cover ? styles.footScrimCover : styles.footScrimPoster]}
-        />
+        {!adCard && !bookCard && (
+          <>
+            <LinearGradient
+              colors={TOP_SCRIM}
+              locations={TOP_SCRIM_STOPS}
+              style={[styles.topScrim, { height: topScrimHeight }]}
+            />
+            <LinearGradient
+              colors={foot}
+              locations={cover ? [0, 0.48, 1] : card ? [0, 0.55, 1] : [0, 0.52, 1]}
+              style={[styles.footScrim, card ? styles.cardFootScrim : cover ? styles.footScrimCover : styles.footScrimPoster]}
+            />
+          </>
+        )}
       </View>
-
-      <View style={[styles.body, { paddingTop: topReserve, paddingBottom: bottomReserve }]}>
+      <View style={[
+        styles.body,
+        card && styles.cardBody,
+        bookCard && styles.bookCardBody,
+        { paddingTop: topReserve, paddingBottom: bottomReserve },
+        movieCard && { paddingEnd: moviePaddingEnd },
+      ]}>
         {cover ? (
           <View style={styles.coverStage}>
             <PressableScale
@@ -704,6 +791,17 @@ const HeroSlide = memo(function HeroSlide({
         ) : null}
 
         <View style={[styles.copy, cover && styles.copyCentered]}>
+          {movieCard && (
+            <View
+              style={[styles.movieCopy, { end: -moviePaddingEnd, bottom: -bottomReserve }]}
+              pointerEvents="none"
+            />
+          )}
+          {slide.artLabel && (
+            <ThemedText variant="label" weight="bold" color={theme.colors.text} style={styles.adLabel}>
+              {slide.artLabel}
+            </ThemedText>
+          )}
           {hasTagRow && (
             <View style={[styles.tagRow, cover && styles.centerRow]} accessible accessibilityLabel={tagRowLabel}>
               {badge ? <BadgeChip badge={badge} /> : null}
@@ -735,9 +833,13 @@ const HeroSlide = memo(function HeroSlide({
             accessibilityRole="header"
             accessibilityLabel={hasTagRow ? undefined : `${lead}, ${slide.title}`}
             maxFontSizeMultiplier={TITLE_MAX_SCALE}
+            numberOfLines={card ? 2 : undefined}
             style={[
               styles.title,
-              hasMyanmar(slide.title) ? styles.titleMyanmar : styles.titleLatin,
+              myanmarTitle ? styles.titleMyanmar : styles.titleLatin,
+              card && (myanmarTitle ? styles.cardTitleMyanmar : styles.cardTitleLatin),
+              (movieCard || bookCard) && !myanmarTitle && styles.spotlightTitleLatin,
+              adCard && !myanmarTitle && styles.adTitleLatin,
               cover && styles.centerText,
               !hasTagRow && styles.titleFirst,
             ]}
@@ -745,7 +847,7 @@ const HeroSlide = memo(function HeroSlide({
             {slide.title}
           </ThemedText>
 
-          <MetaRow slide={slide} centered={cover} />
+          <MetaRow slide={slide} centered={cover} compact={bookCard} />
 
           {slide.blurb ? (
             <ThemedText
@@ -776,11 +878,47 @@ const HeroSlide = memo(function HeroSlide({
           <ActionRow slide={slide} stacked={stacked} />
         </View>
       </View>
-    </View>
+    </>
   );
+  if (opensPoster) {
+    return (
+      <Pressable
+        {...slideFrame}
+        onPress={slide.onOpen}
+        accessibilityRole="button"
+        accessibilityLabel={`${t.hub.moreAbout.replace("{title}", slide.title)}, ${tagRowLabel}`}
+      >
+        {content}
+      </Pressable>
+    );
+  }
+  return <View {...slideFrame}>{content}</View>;
 });
 
-function MetaRow({ slide, centered }: { slide: HubHeroSlide; centered: boolean }) {
+/** Only the artwork moves. Copy and controls stay fixed while the image settles. */
+function PromoArtwork({ playing, children }: { playing: boolean; children: ReactNode }) {
+  const depth = useSharedValue(0);
+  useEffect(() => {
+    if (!playing) {
+      depth.value = 0;
+      return;
+    }
+    depth.value = 1;
+    depth.value = withTiming(0, { duration: 1250, easing: Easing.out(Easing.cubic) });
+    return () => cancelAnimation(depth);
+  }, [depth, playing]);
+  const motion = useAnimatedStyle(() => ({
+    transform: [
+      { perspective: 780 },
+      { translateY: depth.value * 7 },
+      { rotateY: `${depth.value * -8}deg` },
+      { scale: 1 + depth.value * 0.11 },
+    ],
+  }));
+  return <Animated.View style={[StyleSheet.absoluteFill, motion]}>{children}</Animated.View>;
+}
+
+function MetaRow({ slide, centered, compact }: { slide: HubHeroSlide; centered: boolean; compact: boolean }) {
   const parts = (slide.meta ?? []).filter(
     (part): part is string | number | HubHeroMetaStrong =>
       part !== null && part !== undefined && (typeof part === "object" ? part.text : `${part}`).length > 0,
@@ -788,7 +926,7 @@ function MetaRow({ slide, centered }: { slide: HubHeroSlide; centered: boolean }
   const rating = slide.rating && slide.rating > 0 ? slide.rating : null;
   if (!rating && !slide.metaLead && parts.length === 0) return null;
   return (
-    <View style={[styles.metaRow, centered && styles.centerRow]}>
+    <View style={[styles.metaRow, centered && styles.centerRow, compact && styles.metaRowCompact]}>
       {slide.metaLead ? (
         <View style={styles.metaStrong}>
           <Ionicons name={slide.metaLead.icon} size={14} color={theme.colors.text} />
@@ -858,15 +996,12 @@ function BadgeChip({ badge }: { badge: HubHeroBadge }) {
   );
 }
 
-/**
- * Home's pager (HomeMobile.dc.html): under the hero, a previous arrow, the
- * dots and a next arrow — every one a 44pt button. When the dots would not
- * fit between the arrows at 44pt each, a "3 / 12" counter stands in for them.
- */
 function DotsPager({
   count,
   current,
-  width,
+  placement,
+  activeColor,
+  fits,
   labels,
   onPick,
   onPrevious,
@@ -874,26 +1009,34 @@ function DotsPager({
 }: {
   count: number;
   current: number;
-  width: number;
+  placement?: "start" | "end";
+  activeColor?: string;
+  fits: boolean;
   labels: string[];
   onPick: (index: number) => void;
   onPrevious: () => void;
   onNext: () => void;
 }) {
   const { t } = useLanguage();
-  const room = width - theme.layout.screenPadding * 2 - PAGER_TARGET * 2;
-  const fits = count * PAGER_TARGET <= room;
+  const showArrows = !placement || !fits;
   return (
-    <View style={styles.dotsRow}>
-      <Pressable
-        onPress={onPrevious}
-        accessibilityRole="button"
-        accessibilityLabel={t.hub.previousSlide}
-        hitSlop={4}
-        style={styles.dotsArrow}
-      >
-        <Ionicons name="chevron-back" size={20} color={theme.colors.textMuted} />
-      </Pressable>
+    <View style={[
+      styles.dotsRow,
+      placement && styles.cardPager,
+      placement === "start" && styles.cardPagerStart,
+      placement === "end" && styles.cardPagerEnd,
+    ]}>
+      {showArrows && (
+        <Pressable
+          onPress={onPrevious}
+          accessibilityRole="button"
+          accessibilityLabel={t.hub.previousSlide}
+          hitSlop={4}
+          style={styles.dotsArrow}
+        >
+          <Ionicons name="chevron-back" size={18} color={theme.colors.text} />
+        </Pressable>
+      )}
       {fits ? (
         labels.map((label, i) => (
           <Pressable
@@ -904,30 +1047,39 @@ function DotsPager({
             accessibilityState={{ selected: i === current }}
             style={styles.dotTarget}
           >
-            <View style={[styles.dot, i === current && styles.dotActive]} />
+            <View style={[
+              styles.dot,
+              i === current && styles.dotActive,
+              i === current && activeColor && { backgroundColor: activeColor },
+            ]} />
           </Pressable>
         ))
       ) : (
         <ThemedText
           variant="caption"
           weight="bold"
-          color={theme.colors.textMuted}
+          color={theme.colors.text}
           tabular
           accessibilityLabel={labels[current]}
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          minimumFontScale={0.65}
           style={styles.dotsCounter}
         >
           {t.hub.slideCounter.replace("{n}", String(current + 1)).replace("{total}", String(count))}
         </ThemedText>
       )}
-      <Pressable
-        onPress={onNext}
-        accessibilityRole="button"
-        accessibilityLabel={t.hub.nextSlide}
-        hitSlop={4}
-        style={styles.dotsArrow}
-      >
-        <Ionicons name="chevron-forward" size={20} color={theme.colors.textMuted} />
-      </Pressable>
+      {showArrows && (
+        <Pressable
+          onPress={onNext}
+          accessibilityRole="button"
+          accessibilityLabel={t.hub.nextSlide}
+          hitSlop={4}
+          style={styles.dotsArrow}
+        >
+          <Ionicons name="chevron-forward" size={18} color={theme.colors.text} />
+        </Pressable>
+      )}
     </View>
   );
 }
@@ -1068,6 +1220,14 @@ function PagerSegment({
 /* ------------------------------------------------------------------ */
 
 const styles = StyleSheet.create({
+  cardPlacement: { alignSelf: "center" },
+  cardFrame: { borderRadius: theme.radius["2xl"], overflow: "hidden", backgroundColor: theme.colors.surface },
+  cardOutline: {
+    ...StyleSheet.absoluteFill,
+    borderRadius: theme.radius["2xl"],
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: theme.colors.borderStrong,
+  },
   emptyHero: { overflow: "hidden", backgroundColor: theme.colors.surface },
   emptyBody: {
     flex: 1,
@@ -1088,7 +1248,15 @@ const styles = StyleSheet.create({
   /** Boards: 380 of 640 (poster) and 440 of 740 (cover) — kept as shares so a taller hero keeps its copy on the dark. */
   footScrimPoster: { height: "62%" },
   footScrimCover: { height: "62%" },
+  cardFootScrim: { height: "78%" },
   body: { flex: 1, justifyContent: "flex-end", paddingHorizontal: theme.layout.screenPadding },
+  cardBody: { paddingHorizontal: 16 },
+  bookCardBody: { paddingEnd: "37%" },
+  movieCopy: {
+    position: "absolute", start: -16, top: -9, backgroundColor: "#1D101CEB",
+    borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: "#D28F9B63",
+  },
+  adLabel: { marginBottom: 3, letterSpacing: 0 },
   coverStage: { flexGrow: 1, alignItems: "center", justifyContent: "center", paddingBottom: theme.spacing.lg },
   /** Android casts elevation only from an opaque view — the wrapper carries a fill. */
   coverLift: { backgroundColor: theme.colors.surface, ...theme.shadow.lg },
@@ -1106,7 +1274,12 @@ const styles = StyleSheet.create({
   titleFirst: { marginTop: 0 },
   titleLatin: { lineHeight: TITLE_LINE, letterSpacing: -1.4 },
   titleMyanmar: { lineHeight: TITLE_LINE_MYANMAR },
+  cardTitleLatin: { fontSize: 24, lineHeight: 29, letterSpacing: -0.9 },
+  cardTitleMyanmar: { fontSize: 23, lineHeight: 36 },
+  spotlightTitleLatin: { fontSize: 20, lineHeight: 24, letterSpacing: -0.7 },
+  adTitleLatin: { fontSize: 30, lineHeight: 36, letterSpacing: -1.4 },
   metaRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 10, rowGap: 4, marginTop: 10 },
+  metaRowCompact: { marginTop: 3 },
   metaStrong: { flexDirection: "row", alignItems: "center", gap: 4 },
   blurb: { marginTop: theme.spacing.sm },
   actions: { flexDirection: "row", alignItems: "stretch", gap: 10, marginTop: 18 },
@@ -1173,8 +1346,10 @@ const styles = StyleSheet.create({
   noteRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", columnGap: 6, marginTop: 10 },
   noteText: { fontSize: 17, lineHeight: 24 },
   extra: { marginTop: 10 },
-  /** Home's dots row: 44pt tall, 8pt under the hero. */
   dotsRow: { flexDirection: "row", alignItems: "center", justifyContent: "center", height: PAGER_TARGET, marginTop: 8 },
+  cardPager: { position: "absolute", bottom: 4, marginTop: 0 },
+  cardPagerStart: { start: 6 },
+  cardPagerEnd: { end: 4 },
   dotsArrow: {
     width: PAGER_TARGET,
     height: PAGER_TARGET,
@@ -1183,9 +1358,9 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   dotTarget: { width: PAGER_TARGET, height: PAGER_TARGET, alignItems: "center", justifyContent: "center" },
-  dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: theme.colors.track },
-  dotActive: { width: 22, backgroundColor: theme.colors.primary },
-  dotsCounter: { minWidth: 64, textAlign: "center" },
+  dot: { width: 7, height: 7, borderRadius: 4, backgroundColor: "#DEC9D38F" },
+  dotActive: { width: 24, backgroundColor: "#FF7381" },
+  dotsCounter: { width: DOT_COUNTER_WIDTH, textAlign: "center" },
   segmentTrack: { height: 3, borderRadius: 2, overflow: "hidden", backgroundColor: theme.colors.track },
   segmentFill: { position: "absolute", top: 0, bottom: 0, left: 0 },
   segmentDone: { width: "100%", backgroundColor: theme.colors.text },

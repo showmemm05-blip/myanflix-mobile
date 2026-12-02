@@ -4,14 +4,12 @@ import { HubRow, type HubRowItem, type HubRowVariant } from "@/components/hub/Hu
 import { HUB_SECTION_GAP } from "@/components/hub/hubLayout";
 import { SectionHeader } from "@/components/ui/SectionHeader";
 import { isRecentlyAdded } from "@/components/movie/mediaItems";
-import { historyA11yLabel, historyStatusLine, percentOf } from "@/components/library/historyFormat";
 import {
   BROWSE_OPTIONS,
   HISTORY_QUERY,
   HOME_ROW_LIMIT,
   becausePickOf,
   becauseQueryOf,
-  continueWatching,
   yearOf,
 } from "@/components/home/homeData";
 import { useBooksList } from "@/hooks/useBooks";
@@ -30,16 +28,12 @@ import type { SeriesListItem } from "@/types/series";
  */
 export interface HomeRowActions {
   openMovie: (movie: Pick<Movie, "id">) => void;
-  /** Continue watching: straight into the player, which resumes the title. */
-  playMovie: (movieId: string) => void;
   openSeries: (series: Pick<SeriesListItem, "id">) => void;
   openBook: (book: Pick<Book, "id">) => void;
   /** The Media tab's Movies chip — browse with no patch, or its results view with one (a sort, a genre, a category). */
   seeAllMovies: (patch: Partial<MovieFilters>) => void;
   seeAllSeries: () => void;
   seeAllBooks: () => void;
-  /** Profile → Watch history. */
-  seeAllHistory: () => void;
 }
 
 interface RowStyleProps {
@@ -50,73 +44,6 @@ interface RowStyleProps {
 function rowStyle(first: boolean | undefined): StyleProp<ViewStyle> {
   return first ? styles.firstRow : styles.row;
 }
-
-/* ------------------------------------------------------------------ */
-/* Continue watching (signed-in only)                                   */
-/* ------------------------------------------------------------------ */
-
-/**
- * The row's entries: the first page of the watch history (Profile's own key,
- * so one request serves both), kept to what is started and not finished.
- * `enabled: false` (a guest) asks for nothing.
- */
-function useContinueWatchingEntries(enabled: boolean) {
-  const query = useWatchHistoryInfinite(HISTORY_QUERY, { ...BROWSE_OPTIONS, enabled });
-  const page = query.data?.pages[0]?.items;
-  const entries = useMemo(() => continueWatching(page ?? []).slice(0, HOME_ROW_LIMIT), [page]);
-  return { entries, loading: query.isLoading };
-}
-
-/**
- * Whether the Home screen should list the Continue watching row at all:
- * yes while its history is still loading (so its placeholders show) and once
- * it has something to resume; no for a guest, with nothing part-watched, or
- * after a failed request. The screen builds its row list from this, so the
- * row under a hidden Continue watching knows it is the first under the hero
- * and takes the first row's smaller gap, not the section gap.
- */
-export function useContinueWatchingPresent(enabled: boolean): boolean {
-  const { entries, loading } = useContinueWatchingEntries(enabled);
-  return enabled && (loading || entries.length > 0);
-}
-
-/**
- * Wide 16:9 cards with the crimson progress line and "62% · 47m left" under
- * each, from the viewer's watch history (useContinueWatchingEntries). Hidden
- * while the viewer has nothing part-watched, and on a failed request. Its
- * "See all" is Profile's Watch history.
- */
-export const ContinueWatchingRow = memo(function ContinueWatchingRow({
-  actions,
-  first,
-}: RowStyleProps & { actions: HomeRowActions }) {
-  const { t } = useLanguage();
-  const { entries, loading } = useContinueWatchingEntries(true);
-  const items = useMemo<HubRowItem[]>(
-    () =>
-      entries.map((entry) => ({
-        key: entry.id,
-        title: entry.movieTitle,
-        // The history carries the poster only; the 16:9 frame crops it.
-        imageUrl: entry.posterUrl,
-        progress: percentOf(entry),
-        meta: [historyStatusLine(entry, t)],
-        accessibilityLabel: historyA11yLabel(entry, t),
-        onPress: () => actions.playMovie(entry.movieId),
-      })),
-    [entries, t, actions],
-  );
-  return (
-    <HubRow
-      style={rowStyle(first)}
-      variant="landscape"
-      title={t.library.continueWatching}
-      items={items}
-      loading={loading}
-      onSeeAll={actions.seeAllHistory}
-    />
-  );
-});
 
 /* ------------------------------------------------------------------ */
 /* Recently added / New series — cut from the hero's pages              */
@@ -300,8 +227,7 @@ export const MovieQueryRow = memo(function MovieQueryRow({
 /* ------------------------------------------------------------------ */
 
 /**
- * The viewer's most recently played title (the first row of the watch
- * history — the same page Continue watching reads, so no second request),
+ * The viewer's most recently played title (the first row of the watch history),
  * that title's own record (the ["movie", id] entry its page uses, so it is
  * often already cached), then one GET /movies in its first category — or
  * its genre when it has no category — with the title itself left out.

@@ -1,5 +1,5 @@
 import { memo, type ReactNode } from "react";
-import { Linking, Pressable, ScrollView, StyleSheet, View, type StyleProp, type ViewStyle } from "react-native";
+import { Linking, Pressable, ScrollView, StyleSheet, View, useWindowDimensions, type StyleProp, type ViewStyle } from "react-native";
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import Svg, { Path } from "react-native-svg";
@@ -8,11 +8,12 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import { Skeleton } from "@/components/common/Skeleton";
 import { BookCover, bookCorners } from "@/components/books/BookCover";
 import { HubFallbackArt } from "@/components/hub/HubFallbackArt";
-import { HUB_SECTION_GAP, hasMyanmar, joinMeta } from "@/components/hub/hubLayout";
-import { SectionHeader } from "@/components/ui/SectionHeader";
+import { HOME_CARD_GAP, HUB_SECTION_GAP, hasMyanmar, homeHeroCardSize, joinMeta } from "@/components/hub/hubLayout";
 import { PressableScale } from "@/components/ui/PressableScale";
 import { ThemedText } from "@/components/ui/ThemedText";
 import { PromoArt } from "@/components/home/PromoArt";
+import { HomeArtwork } from "@/components/home/HomeArtwork";
+import { HomeCardFrame } from "@/components/home/HomeCardFrame";
 import {
   BROWSE_OPTIONS,
   HOME_ROW_LIMIT,
@@ -296,15 +297,11 @@ export const BooksBand = memo(function BooksBand({
 /* Coming soon                                                          */
 /* ------------------------------------------------------------------ */
 
-const CARD_FOOT = [withAlpha(theme.colors.background, 0), withAlpha(theme.colors.background, 0.85)] as const;
+const COMING_SHADE = ["#2419234D", "#110A133D"] as const;
+const COMING_CARD_GAP = 12;
+const COMING_RADIUS = 14;
 
-/**
- * The live COMING_SOON promos as 200pt cards (the team's picture, else the
- * linked title's art, else the preset scene), each with its date chip when
- * the team gave one — then the games teaser when it is switched on in the
- * Home settings ("Coming soon" unless a date text is set). Empty → the
- * whole strip is gone.
- */
+/** Wide release cards using the editorial artwork, dates and links from Home promos. */
 export const ComingSoonStrip = memo(function ComingSoonStrip({
   promos,
   settings,
@@ -317,26 +314,37 @@ export const ComingSoonStrip = memo(function ComingSoonStrip({
   first?: boolean;
 }) {
   const { t, language } = useLanguage();
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+  const { width: frameWidth } = homeHeroCardSize(windowWidth, windowHeight, theme.layout.screenPadding);
+  const gutter = (windowWidth - frameWidth) / 2;
   const games = !!settings?.gamesTeaserEnabled;
-  if (promos.length === 0 && !games) return null;
+  const cardCount = promos.length + Number(games);
+  const cardWidth = cardCount > 1 ? frameWidth - 30 : frameWidth;
 
   return (
-    <View style={sectionStyle(first)}>
-      <SectionHeader eyebrow={t.home.comingKicker} title={t.home.comingTitle} titleLines={2} />
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.rail}>
+    <View style={!first && styles.comingSection}>
+      <ScrollView
+        horizontal
+        accessibilityLabel={t.home.comingTitle}
+        scrollEnabled={cardCount > 1}
+        showsHorizontalScrollIndicator={false}
+        snapToInterval={cardCount > 1 ? cardWidth + COMING_CARD_GAP : undefined}
+        decelerationRate="fast"
+        contentContainerStyle={[styles.comingRail, { paddingHorizontal: gutter }]}
+      >
         {promos.map((promo) => {
           const title = promoText(language, promo.titleEn, promo.titleMm) ?? "";
           const line = promoText(language, promo.bodyEn, promo.bodyMm);
           const note = promoText(language, promo.kickerEn, promo.kickerMm);
-          const chip = promo.dateText?.trim() || t.home.comingSoonChip;
           const image =
             promo.imageUrl ?? promo.target?.coverUrl ?? promo.target?.thumbnailUrl ?? promo.target?.posterUrl ?? null;
-          const actionable = promo.ctaTarget !== "NONE";
           return (
             <ComingCard
               key={promo.id}
+              width={cardWidth}
+              section={t.home.comingTitle}
               title={title}
-              chip={chip}
+              date={promo.dateText?.trim() || null}
               line={line}
               note={note}
               art={
@@ -353,91 +361,123 @@ export const ComingSoonStrip = memo(function ComingSoonStrip({
                   <PromoArt preset={promo.artPreset} frame="card" />
                 )
               }
-              onPress={actionable ? () => onPromo(promo) : undefined}
+              onPress={promo.ctaTarget !== "NONE" ? () => onPromo(promo) : undefined}
             />
           );
         })}
         {games ? (
           <ComingCard
+            width={cardWidth}
+            section={t.home.comingTitle}
             title={t.home.gamesTitle}
-            chip={settings?.gamesTeaserDateText?.trim() || t.home.comingSoonChip}
-            chipTone="crimson"
+            date={settings?.gamesTeaserDateText?.trim() || null}
             line={t.home.gamesLine}
             note={null}
             art={<PromoArt preset="GAMES" frame="card" />}
           />
         ) : null}
+        {cardCount === 0 && (
+          <ComingCard
+            width={frameWidth}
+            title={t.home.comingTitle}
+            date={null}
+            line={t.home.comingEmpty}
+            note={null}
+            art={<HomeArtwork scene="cinema" />}
+          />
+        )}
       </ScrollView>
     </View>
   );
 });
 
 function ComingCard({
+  width,
+  section,
   title,
-  chip,
-  chipTone = "dark",
+  date,
   line,
   note,
   art,
   onPress,
 }: {
+  width: number;
+  section?: string;
   title: string;
-  chip: string;
-  chipTone?: "dark" | "crimson";
+  date: string | null;
   line: string | null;
   note: string | null;
   art: ReactNode;
   onPress?: () => void;
 }) {
-  const label = [title, chip, line, note].filter(Boolean).join(", ");
+  const label = [section, title, date, line, note].filter(Boolean).join(", ");
   const body = (
     <>
-      <View style={styles.comingArt}>
+      <View style={styles.comingBackdrop} pointerEvents="none">
         {art}
-        <LinearGradient colors={CARD_FOOT} style={styles.comingFoot} pointerEvents="none" />
-        <View style={[styles.comingChip, chipTone === "crimson" ? styles.comingChipCrimson : styles.comingChipDark]}>
-          <ThemedText
-            variant="label"
-            weight="extrabold"
-            color={chipTone === "crimson" ? theme.colors.link : theme.colors.textBody}
-            numberOfLines={1}
-            style={styles.noTrack}
-          >
-            {chip}
+        <LinearGradient
+          colors={COMING_SHADE}
+          start={{ x: 0, y: 0.5 }}
+          end={{ x: 1, y: 0.5 }}
+          style={StyleSheet.absoluteFill}
+        />
+      </View>
+      {date && (
+        <View style={styles.comingDate}>
+          <Ionicons name="calendar-outline" size={14} color={theme.colors.text} accessible={false} />
+          <ThemedText variant="label" weight="extrabold" color={theme.colors.text} style={styles.comingDateLabel}>
+            {date}
           </ThemedText>
         </View>
-        <ThemedText
-          weight="black"
-          color={withAlpha(theme.colors.text, 0.86)}
-          numberOfLines={2}
-          style={[styles.comingTitle, hasMyanmar(title) && styles.comingTitleMyanmar]}
-        >
-          {hasMyanmar(title) ? title : title.toUpperCase()}
-        </ThemedText>
+      )}
+      <View style={styles.comingDetails}>
+        <View style={styles.comingCopy}>
+          {section && (
+            <ThemedText variant="label" weight="bold" color={theme.colors.textBody}>
+              {section}
+            </ThemedText>
+          )}
+          {note && (
+            <ThemedText variant="label" weight="bold" color={theme.colors.link} numberOfLines={1}>
+              {note}
+            </ThemedText>
+          )}
+          <ThemedText
+            variant="body"
+            weight="black"
+            accessibilityRole="header"
+            maxFontSizeMultiplier={1.5}
+            numberOfLines={2}
+            style={styles.comingTitle}
+          >
+            {title}
+          </ThemedText>
+          {line && (
+            <ThemedText variant="caption" color={theme.colors.textBody} numberOfLines={2}>
+              {line}
+            </ThemedText>
+          )}
+        </View>
+        {onPress && (
+          <View style={styles.comingArrow}>
+            <Ionicons name="arrow-forward" size={19} color={theme.colors.text} accessible={false} />
+          </View>
+        )}
       </View>
-      {line ? (
-        <ThemedText variant="muted" weight="bold" numberOfLines={2} style={styles.gap8}>
-          {line}
-        </ThemedText>
-      ) : null}
-      {note ? (
-        <ThemedText variant="label" weight="regular" color={theme.colors.textFaint} numberOfLines={1}>
-          {note}
-        </ThemedText>
-      ) : null}
     </>
   );
-  if (!onPress) {
-    return (
-      <View style={styles.comingCard} accessible accessibilityLabel={label}>
-        {body}
-      </View>
-    );
-  }
   return (
-    <PressableScale onPress={onPress} accessibilityRole="button" accessibilityLabel={label} style={styles.comingCard}>
-      {body}
-    </PressableScale>
+    <HomeCardFrame finish="coming" radius={COMING_RADIUS} style={[styles.comingFrame, { width }]}>
+      {onPress ? (
+        <PressableScale onPress={onPress} accessibilityLabel={label} dimOnPress style={styles.comingCard}>
+          {body}
+        </PressableScale>
+      ) : (
+        <View style={styles.comingCard} accessible accessibilityLabel={label}>
+          {body}
+        </View>
+      )}
+    </HomeCardFrame>
   );
 }
 
@@ -485,7 +525,6 @@ const styles = StyleSheet.create({
   section: { marginTop: HUB_SECTION_GAP },
   firstSection: { marginTop: 10 },
   inset: { paddingHorizontal: theme.layout.screenPadding },
-  rail: { paddingHorizontal: theme.layout.screenPadding, gap: 10 },
   shrink: { flexShrink: 1 },
   shrinkFill: { flex: 1, minWidth: 0 },
   fill: { width: "100%", height: "100%" },
@@ -493,7 +532,6 @@ const styles = StyleSheet.create({
   gap2: { marginTop: 2 },
   gap4: { marginTop: 4 },
   gap6: { marginTop: 6 },
-  gap8: { marginTop: 8 },
   gap10: { marginTop: 10 },
   pressed: { opacity: 0.8 },
 
@@ -589,29 +627,49 @@ const styles = StyleSheet.create({
   booksButtonCrimson: { backgroundColor: theme.colors.primary },
 
   /* coming soon */
-  comingCard: { width: 200 },
-  comingArt: {
-    width: 200,
-    height: 150,
-    borderRadius: theme.radius.lg,
-    overflow: "hidden",
-    backgroundColor: theme.colors.surface,
-  },
-  comingFoot: { position: "absolute", left: 0, right: 0, bottom: 0, height: 90 },
-  comingChip: {
-    position: "absolute",
-    left: 10,
-    top: 10,
-    maxWidth: 180,
-    minHeight: 24,
-    paddingHorizontal: 8,
-    borderRadius: 6,
+  comingSection: { marginTop: HOME_CARD_GAP },
+  comingRail: { gap: COMING_CARD_GAP, paddingTop: 2, paddingBottom: 20 },
+  comingFrame: { alignSelf: "stretch" },
+  comingCard: {
+    flexGrow: 1,
+    minHeight: 76,
     justifyContent: "center",
+    padding: theme.spacing.md,
+    borderRadius: COMING_RADIUS,
+    backgroundColor: "#241721",
+    overflow: "hidden",
   },
-  comingChipDark: { backgroundColor: theme.colors.artBadge },
-  comingChipCrimson: { backgroundColor: withAlpha(theme.colors.primary, 0.2) },
-  comingTitle: { position: "absolute", left: 12, right: 12, bottom: 12, fontSize: 16, lineHeight: 18, letterSpacing: -0.3 },
-  comingTitleMyanmar: { lineHeight: 26, letterSpacing: 0 },
+  comingBackdrop: {
+    position: "absolute", top: 0, end: 0, bottom: 0, width: "36%", overflow: "hidden",
+    borderStartColor: "#B080A851", borderStartWidth: StyleSheet.hairlineWidth,
+  },
+  comingDate: {
+    alignSelf: "flex-start",
+    maxWidth: "65%",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    minHeight: 28,
+    paddingHorizontal: 10,
+    marginBottom: theme.spacing.sm,
+    borderRadius: theme.radius.pill,
+    backgroundColor: theme.colors.artBadge,
+  },
+  comingDateLabel: { flexShrink: 1, paddingVertical: 3 },
+  comingDetails: { justifyContent: "center" },
+  comingCopy: { width: "65%", gap: 2 },
+  comingTitle: { fontSize: 17, letterSpacing: 0 },
+  comingArrow: {
+    position: "absolute",
+    end: 0,
+    bottom: 0,
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: theme.colors.tonalStrong,
+  },
 
   /* web */
   web: {

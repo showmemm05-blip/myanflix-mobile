@@ -1177,7 +1177,9 @@ export const en = {
    */
   home: {
     /** The hero carousel's spoken name (it mixes movies and series). */
-    featuredTitles: "Featured titles",
+    featuredTitles: "Featured movies",
+    advertisements: "Advertisements",
+    advertisement: "Ad",
     top10: "Top 10 most viewed",
     /** "Because you watched The Last Monsoon". */
     becauseYouWatched: "Because you watched {title}",
@@ -1211,8 +1213,8 @@ export const en = {
     signInToRead: "Sign in to read",
     booksFree: "Books are free to read when you sign in.",
     /* coming soon */
-    comingKicker: "On the way",
-    comingTitle: "Coming soon to MyanFlix",
+    comingTitle: "Coming Soon",
+    comingEmpty: "Upcoming releases",
     /** A card's chip when the team gave no date. */
     comingSoonChip: "Coming soon",
     gamesTitle: "Games",
@@ -1560,8 +1562,8 @@ export const en = {
     tryAgain: "Try again",
     tryAgainHint: "Loads the draw again",
     bannerKicker: "Lottery",
-    bannerTitle: "Thai lottery · 2D · 3D · Lucky draw",
-    bannerCta: "Open Lottery",
+    bannerDescription: "Latest results and draw dates",
+    bannerCta: "View",
     bannerA11y: "Open Lottery: Thai lottery, 2D, 3D and Lucky draw",
   },
 };

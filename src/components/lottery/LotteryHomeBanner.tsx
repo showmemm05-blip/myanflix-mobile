@@ -1,84 +1,93 @@
 import { memo } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
-// Deep import, not the "@expo/vector-icons" root (TabBar explains).
+import { StyleSheet, View } from "react-native";
+import { LinearGradient } from "expo-linear-gradient";
 import Ionicons from "@expo/vector-icons/Ionicons";
-import { HUB_SECTION_GAP } from "@/components/hub/hubLayout";
+import { HomeArtwork } from "@/components/home/HomeArtwork";
+import { HomeCardFrame } from "@/components/home/HomeCardFrame";
+import { PressableScale } from "@/components/ui/PressableScale";
 import { ThemedText } from "@/components/ui/ThemedText";
 import { useLanguage } from "@/localization/LanguageProvider";
-import { LtEmblem } from "@/lottery/components/Ornaments";
 import { LT } from "@/lottery/theme/tokens";
-import { theme } from "@/theme";
+import { theme, withAlpha } from "@/theme";
 
-/**
- * The Lottery's door on the movies Home (owner, 2026-10-15, entry point B): a
- * small WHITE card between the hero and the rows — a glimpse of the Ivory
- * app on the dark page — with the lotus emblem, the LOTTERY kicker in seal
- * red, the four games, and one seal "Open Lottery" button that opens the
- * Lottery tab's hub. ThemedText only (Noto Sans Myanmar): Home never loads
- * the Lottery's fonts. It asks for nothing and shows no numbers.
- */
+const PAPER_LIGHT = [withAlpha(LT.cream, 0.18), withAlpha(LT.cream, 0)] as const;
+
+/** The Lottery ticket uses the Movies carousel's frame size. */
 export const LotteryHomeBanner = memo(function LotteryHomeBanner({
-  first,
+  frameWidth,
+  frameHeight,
   onOpen,
 }: {
-  first?: boolean;
+  frameWidth: number;
+  frameHeight: number;
   onOpen: () => void;
 }) {
   const { t } = useLanguage();
   return (
-    <View style={[styles.section, first ? styles.first : styles.later]}>
-      <View style={styles.card}>
-        <View style={styles.kickerRow}>
-          <LtEmblem size={28} />
-          <ThemedText variant="overline" color={LT.seal} style={styles.kicker}>
-            {t.lottery.bannerKicker}
-          </ThemedText>
+    <HomeCardFrame finish="lottery" style={{ width: frameWidth }}>
+      <PressableScale
+        onPress={onOpen}
+        accessibilityLabel={t.lottery.bannerA11y}
+        dimOnPress
+        style={[styles.card, { minHeight: frameHeight }]}
+      >
+        <View style={styles.artwork} pointerEvents="none">
+          <HomeArtwork scene="lottery" />
+          <LinearGradient colors={PAPER_LIGHT} style={StyleSheet.absoluteFill} />
         </View>
-        <ThemedText variant="section" color={LT.ink} accessibilityRole="header" style={styles.title}>
-          {t.lottery.bannerTitle}
-        </ThemedText>
-        <Pressable
-          onPress={onOpen}
-          accessibilityRole="button"
-          accessibilityLabel={t.lottery.bannerA11y}
-          style={({ pressed }) => [styles.button, pressed && styles.buttonPressed]}
-        >
-          <ThemedText weight="bold" color={LT.white} numberOfLines={1}>
-            {t.lottery.bannerCta}
-          </ThemedText>
-          <Ionicons name="chevron-forward" size={18} color={LT.white} accessible={false} importantForAccessibility="no" />
-        </Pressable>
-      </View>
-    </View>
+        <View style={styles.footer}>
+          <View style={styles.copy}>
+            <ThemedText variant="title" weight="extrabold" color={LT.ink} maxFontSizeMultiplier={1.5} style={styles.heading}>
+              {t.lottery.bannerKicker}
+            </ThemedText>
+            <ThemedText variant="caption" color={LT.ink} maxFontSizeMultiplier={1.5} numberOfLines={2}>
+              {t.lottery.bannerDescription}
+            </ThemedText>
+          </View>
+          <View style={styles.action}>
+            <ThemedText variant="caption" weight="extrabold" color={LT.ink} maxFontSizeMultiplier={1.5} style={styles.actionLabel}>
+              {t.lottery.bannerCta}
+            </ThemedText>
+            <Ionicons name="arrow-up-outline" size={14} color={LT.ink} style={styles.arrow} accessible={false} importantForAccessibility="no" />
+          </View>
+        </View>
+      </PressableScale>
+    </HomeCardFrame>
   );
 });
 
 const styles = StyleSheet.create({
-  section: { paddingHorizontal: theme.layout.screenPadding },
-  /** First under the hero: 20pt under the hero's dots row (the board's gap there). */
-  first: { marginTop: 20 },
-  later: { marginTop: HUB_SECTION_GAP },
   card: {
-    padding: 16,
-    backgroundColor: LT.paper,
-    borderWidth: 1,
-    borderColor: LT.line,
-    borderRadius: 16,
+    overflow: "hidden",
+    backgroundColor: LT.cream,
+    borderRadius: theme.radius["2xl"],
   },
-  kickerRow: { flexDirection: "row", alignItems: "center", gap: 10 },
-  kicker: { textTransform: "uppercase" },
-  title: { marginTop: 10 },
-  button: {
+  artwork: { flex: 1, minHeight: 92 },
+  footer: {
     flexDirection: "row",
     alignItems: "center",
-    alignSelf: "flex-start",
+    justifyContent: "space-between",
+    gap: theme.spacing.sm,
+    paddingHorizontal: theme.spacing.md,
+    paddingVertical: theme.spacing.sm,
+    backgroundColor: "#FFE9C8",
+    borderTopColor: "#9A563959",
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  copy: { flex: 1, minWidth: 0 },
+  heading: { fontSize: 23 },
+  action: {
+    flexDirection: "row",
+    alignItems: "center",
     gap: 6,
     minHeight: theme.layout.minTouch,
-    marginTop: 14,
-    paddingLeft: 18,
-    paddingRight: 14,
-    borderRadius: theme.radius.button,
-    backgroundColor: LT.seal,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: theme.radius.pill,
+    backgroundColor: "#FFF1D8",
+    borderColor: LT.lineStrong,
+    borderWidth: StyleSheet.hairlineWidth,
   },
-  buttonPressed: { backgroundColor: LT.sealPress },
+  actionLabel: { flexShrink: 1 },
+  arrow: { transform: [{ rotate: "45deg" }] },
 });

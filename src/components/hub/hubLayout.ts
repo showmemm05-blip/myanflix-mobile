@@ -56,6 +56,16 @@ export function useHubHeroMinHeight(variant: HubHeroVariant): number {
   return Math.round(Math.max(480, Math.min(width * 1.64, height * 0.78)));
 }
 
+export const HOME_HERO_MAX_WIDTH = 560;
+export const HOME_CARD_GAP = 20;
+
+/** The inset featured card on Home. Loading and loaded layouts share its size. */
+export function homeHeroCardSize(windowWidth: number, windowHeight: number, inset: number) {
+  const width = Math.min(HOME_HERO_MAX_WIDTH, windowWidth - inset * 2);
+  const height = Math.round(Math.max(195, Math.min(width * 0.58, windowHeight * 0.61, 254)));
+  return { width, height };
+}
+
 /**
  * Myanmar script must never be letter-spaced or squeezed into a Latin line
  * box (ThemedText's own rule). The hub sets its own display sizes, so it has

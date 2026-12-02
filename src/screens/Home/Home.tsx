@@ -1,5 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Linking, StyleSheet, View, type ViewInstance } from "react-native";
+import { useCallback, useMemo, useRef, useState } from "react";
+import { Linking, StyleSheet, View, useWindowDimensions, type LayoutChangeEvent, type ViewInstance } from "react-native";
+import { LinearGradient } from "expo-linear-gradient";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { useIsFocused, type CompositeScreenProps } from "@react-navigation/native";
 import type { BottomTabScreenProps } from "@react-navigation/bottom-tabs";
@@ -9,58 +11,36 @@ import { AppTopBar } from "@/components/layout/AppTopBar";
 import { GLASS_BAR_ROW, GlassBarBackground, GlassTarget, useMeasuredHeight } from "@/components/layout/GlassBar";
 import { HubHero, type HubHeroBadge, type HubHeroPrimary, type HubHeroSlide } from "@/components/hub/HubHero";
 import { HubBrowseList } from "@/components/hub/HubBrowseList";
-import { HubError } from "@/components/hub/HubStates";
-import { HubChromeContext } from "@/components/hub/hubLayout";
+import { HOME_CARD_GAP, HubChromeContext, homeHeroCardSize } from "@/components/hub/hubLayout";
 import { useHubScroll } from "@/components/hub/useHubScroll";
-import { isRecentlyAdded } from "@/components/movie/mediaItems";
-import { createMovieFilters, movieFiltersToQuery, type MovieFilters } from "@/components/search/filters";
+import { createMovieFilters } from "@/components/search/filters";
+import { HomeBooksCard } from "@/components/home/HomeBooksCard";
+import { HomeCardFrame } from "@/components/home/HomeCardFrame";
 import { HomeSkeleton } from "@/components/home/HomeSkeleton";
+import { HomeArtwork } from "@/components/home/HomeArtwork";
 import { LotteryHomeBanner } from "@/components/lottery/LotteryHomeBanner";
 import { PromoArt } from "@/components/home/PromoArt";
-import {
-  AlsoOnWeb,
-  BooksBand,
-  ComingSoonStrip,
-  PayChips,
-  SpotlightBanner,
-} from "@/components/home/HomeShowcase";
-import {
-  BecauseYouWatchedRow,
-  ContinueWatchingRow,
-  MovieQueryRow,
-  NewBooksRow,
-  NewSeriesRow,
-  RecentlyAddedRow,
-  useContinueWatchingPresent,
-  type HomeRowActions,
-  type MovieRowSpec,
-} from "@/components/home/HomeRows";
+import { PressableScale } from "@/components/ui/PressableScale";
+import { ThemedText } from "@/components/ui/ThemedText";
+import { ComingSoonStrip, PayChips } from "@/components/home/HomeShowcase";
 import {
   BROWSE_OPTIONS,
+  HOME_HERO_COUNT,
   HOME_HERO_MAX_PROMOS,
-  HOME_ROW_LIMIT,
   NEWEST_MOVIES_QUERY,
-  NEWEST_SERIES_QUERY,
-  heroPicks,
-  interleave,
   isWebUrl,
   promoText,
   visiblePlans,
-  yearOf,
-  type HeroPick,
 } from "@/components/home/homeData";
 import { homeShowcaseKey, useHomeShowcase } from "@/hooks/useHomeShowcase";
+import { useBooksInfinite } from "@/hooks/useBooks";
+import { LIST_PAGE_SIZE } from "@/hooks/pagination";
 import { useMoviesInfinite } from "@/hooks/useMovies";
-import { useSeriesInfinite } from "@/hooks/useSeries";
 import { useSubscriptionPlans, useSubscriptionStatus } from "@/hooks/useSubscription";
-import { useToggleWatchlist, useWatchlist } from "@/hooks/useWatchlist";
 import { useAuthStore } from "@/store/authStore";
 import { useSearchFiltersStore } from "@/store/searchFiltersStore";
 import { useLanguage } from "@/localization/LanguageProvider";
-import { hasAccess, movieAccessType } from "@/utils/access";
-import { formatDuration } from "@/utils/format";
 import { formatKyat } from "@/utils/currency";
-import { localizedDescription } from "@/utils/localizedDescription";
 import { theme, withAlpha } from "@/theme";
 import type { HomePromoArtPreset, ShowcasePromo, ShowcaseTitle } from "@/types/home";
 import type { HomeStackParamList, MainTabParamList, RootStackParamList } from "@/navigation/types";
@@ -70,24 +50,25 @@ type Props = CompositeScreenProps<
   CompositeScreenProps<BottomTabScreenProps<MainTabParamList>, NativeStackScreenProps<RootStackParamList>>
 >;
 
-/**
- * The sections under the hero, top to bottom (HomeMobile.dc.html); the
- * signed-in ones are listed only when signed in. A section with nothing to
- * show renders nothing (the spotlight, coming soon, the web card).
- */
-type HomeRowKind =
-  | "lottery"
-  | "continue"
-  | "spotlight"
-  | "recent"
-  | "series"
-  | "top10"
-  | "booksBand"
-  | "books"
-  | "rated"
-  | "because"
-  | "coming"
-  | "web";
+const HOME_ROWS = ["lottery", "coming"] as const;
+type HomeRowKind = (typeof HOME_ROWS)[number];
+const NEWEST_BOOKS_QUERY = { limit: LIST_PAGE_SIZE } as const;
+
+const PLACEHOLDER_ADS: HubHeroSlide[] = [
+  {
+    key: "ads-1",
+    title: "Ads 1",
+    imageUrl: null,
+    art: <HomeArtwork scene="adCurtain" />,
+  },
+  {
+    key: "ads-2",
+    title: "Ads 2",
+    imageUrl: null,
+    art: <HomeArtwork scene="adGlass" />,
+  },
+];
+const TOP_LIGHT = ["#161019", theme.colors.background] as const;
 
 /** A promo's kicker chip on the hero, by its art preset (the board's chip colours). */
 const PRESET_BADGE: Record<HomePromoArtPreset, Omit<HubHeroBadge, "label">> = {
@@ -106,87 +87,43 @@ const PRESET_NOTE: Record<HomePromoArtPreset, string> = {
 
 const rowKey = (kind: HomeRowKind) => kind;
 
-/**
- * HOME — the showcase (owner, 2026-10-08: HomeMobile.dc.html and
- * HomeMobileLoading.dc.html; the owner's defaults for its open questions are
- * in components/home/HomeShowcase.tsx). The games storefront that was here
- * is kept aside in screens/Home/arcade for the future games rows.
- *
- * Top to bottom:
- *   1. the hero carousel — the five newest movies and series (unchanged
- *      rules: NEW / PREMIUM tags, white Play, My List, info) INTERLEAVED with
- *      the live HERO promos from the admin "Home promos" page (title, promo,
- *      title, promo…): a promo is its uploaded picture or its drawn preset
- *      scene (PromoArt), its kicker chip, title, body, and one button —
- *      Subscribe, Add money, a title, a web link, or none. 7 s a slide,
- *      paused while touched / off screen / under reduce motion; the dots and
- *      arrows sit under it;
- *      Right under it, the white Lottery banner (owner, 2026-10-15): one
- *      "Open Lottery" button to the Lottery tab's hub — no request;
- *   2. "Why MyanFlix" — four static tiles;
- *   3. Continue watching (signed in; hidden when empty);
- *   4. the spotlight — the team's pick, else the newest movie;
- *   5. Recently added, New series;
- *   6. Top 10 most viewed;
- *   7. "Read on MyanFlix", then New on the shelf (signed in);
- *   8. Top rated, Because you watched (signed in);
- *   9. Coming soon — the team's cards and the games teaser (hidden when empty);
- *  10. "Also on the web" — only when the web address is set.
- *
- * Requests: the rows' own (unchanged — homeData explains) plus ONE
- * GET /api/home/showcase (useHomeShowcase, kept five minutes) for the
- * promos, the spotlight, coming soon and the Home settings, and the plans /
- * subscription the app already asks for elsewhere (signed in only).
- * Pull to refresh asks every section again. Loading is the HomeMobileLoading
- * board (HomeSkeleton); a page whose two catalogue requests both failed
- * shows the app's error state with Retry. A failed showcase only means no
- * promos — the catalogue rows still show.
- *
- * The chrome: the transparent AppTopBar is laid over the hero and the
- * scroll-edge fade (components/layout/GlassBar) comes in behind it as the
- * page scrolls — never a solid ground (the owner, 2026-10-02). The bar's measured
- * height travels down HubChromeContext, so the hero's copy, the refresh
- * spinner and the error state all clear it, as on the Media tab.
- */
+/** Home's ads, featured movies, Premium books, Lottery and upcoming releases. */
 export function HomeScreen({ navigation }: Props) {
   const { t, language } = useLanguage();
   const insets = useSafeAreaInsets();
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const isFocused = useIsFocused();
   const queryClient = useQueryClient();
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
   const setMovieFilters = useSearchFiltersStore((state) => state.setMovieFilters);
+  const { data: subscription, refetch: refetchSubscription } = useSubscriptionStatus({ enabled: isAuthenticated });
+  const showBooks = isAuthenticated && subscription?.isActive === true &&
+    (!subscription.expiresAt || Date.parse(subscription.expiresAt) > Date.now());
+  const booksQuery = useBooksInfinite(NEWEST_BOOKS_QUERY, { ...BROWSE_OPTIONS, enabled: showBooks });
+  const { refetch: refetchBooks } = booksQuery;
 
   /* ---- the pinned chrome: the transparent bar, measured ---- */
   const [chromeHeight, onChromeLayout] = useMeasuredHeight(insets.top + GLASS_BAR_ROW);
   const scroll = useHubScroll(chromeHeight);
   const blurTargetRef = useRef<ViewInstance>(null);
 
-  /* ---- access (the Media hubs' rule) ---- */
-  // A guest has no subscription to ask about — and /subscriptions/me 401s a
-  // guest into the logout path (useSubscriptionStatus explains).
-  const subscriptionQuery = useSubscriptionStatus({ enabled: isAuthenticated });
-  const isSubscribed = subscriptionQuery.data?.isActive ?? false;
-  const subscriptionPending = isAuthenticated && subscriptionQuery.isPending;
-  const savedIds = useWatchlist().data;
-  // `mutate` is bound once per observer, so this holds its identity.
-  const toggleSaved = useToggleWatchlist().mutate;
-
   /* ---- the showcase: one request ---- */
   const showcaseQuery = useHomeShowcase(isAuthenticated);
   const showcase = showcaseQuery.data;
   // Subscribe promos use the same plan prices as the Subscribe screen.
-  const plansQuery = useSubscriptionPlans({ enabled: isAuthenticated });
+  const hasSubscribePromo = showcase?.hero.some((promo) => promo.ctaTarget === "SUBSCRIBE") ?? false;
+  const plansQuery = useSubscriptionPlans({ enabled: isAuthenticated && hasSubscribePromo });
 
   /* ---- navigation ---- */
   const openMovie = useCallback(
     (movie: { id: string }) => navigation.navigate("MovieDetails", { movieId: movie.id }),
     [navigation],
   );
-  const playMovie = useCallback((movieId: string) => navigation.navigate("Player", { movieId }), [navigation]);
   const openSeries = useCallback(
     (series: { id: string }) => navigation.navigate("SeriesDetails", { seriesId: series.id }),
     [navigation],
   );
+  const openLottery = useCallback(() => navigation.navigate("LotteryTab"), [navigation]);
   /**
    * Every Media-tab destination carries `initial: false` and `pop: true`
    * (the Arcade home's lesson, screens/Home/arcade): a cold Media tab must
@@ -198,24 +135,13 @@ export function HomeScreen({ navigation }: Props) {
       navigation.navigate("SearchTab", { screen: "BookDetails", params: { bookId: book.id }, initial: false }),
     [navigation],
   );
-  const openMediaChip = useCallback(
-    (tab: "movies" | "series" | "books") =>
-      navigation.navigate("SearchTab", { screen: "Search", params: { initialTab: tab }, initial: false, pop: true }),
-    [navigation],
-  );
-  /**
-   * "See all" for a movie row: the Movies section page. With a patch (a sort,
-   * a genre, a category) the shared filters are set first, so the page opens
-   * on that results view — exactly what its own shelves' See all does.
-   * Without one, its browse.
-   */
-  const seeAllMovies = useCallback(
-    (patch: Partial<MovieFilters>) => {
-      setMovieFilters({ ...createMovieFilters(), ...patch });
-      openMediaChip("movies");
-    },
-    [setMovieFilters, openMediaChip],
-  );
+  const browseMovies = useCallback(() => {
+    setMovieFilters(createMovieFilters());
+    navigation.navigate("SearchTab", { screen: "Search", params: { initialTab: "movies" }, initial: false, pop: true });
+  }, [navigation, setMovieFilters]);
+  const browseBooks = useCallback(() => {
+    navigation.navigate("SearchTab", { screen: "Search", params: { initialTab: "books" }, initial: false, pop: true });
+  }, [navigation]);
   /**
    * A guest's "Sign in". Today a signed-out user never sees the tabs (the
    * root stack swaps the app for the sign-in screens), so this only matters
@@ -271,28 +197,10 @@ export function HomeScreen({ navigation }: Props) {
     [openSubscribe, addMoney, openTitle, openWeb],
   );
 
-  const actions = useMemo<HomeRowActions>(
-    () => ({
-      openMovie,
-      playMovie,
-      openSeries,
-      openBook,
-      seeAllMovies,
-      seeAllSeries: () => openMediaChip("series"),
-      seeAllBooks: () => openMediaChip("books"),
-      // Watch history lives on the Profile stack; `initial: false` keeps the Profile page beneath it.
-      seeAllHistory: () => navigation.navigate("Profile", { screen: "WatchHistory", initial: false }),
-    }),
-    [openMovie, playMovie, openSeries, openBook, seeAllMovies, openMediaChip, navigation],
-  );
-
-  /* ---- the two requests the hero, Recently added and New series share ---- */
   const moviesQuery = useMoviesInfinite(NEWEST_MOVIES_QUERY, BROWSE_OPTIONS);
-  const seriesQuery = useSeriesInfinite(NEWEST_SERIES_QUERY, BROWSE_OPTIONS);
-  // Page one only: React Query keeps this page's identity while the same
-  // cache entry pages further on the Media tab, so the hero does not rebuild.
   const newestMovies = moviesQuery.data?.pages[0]?.items;
-  const newestSeries = seriesQuery.data?.pages[0]?.items;
+  const movieLoadFailed = moviesQuery.isError && !moviesQuery.data;
+  const retryMovies = useCallback(() => void moviesQuery.refetch(), [moviesQuery.refetch]);
 
   /* ---- the hero ---- */
   // Under a Subscribe promo: the real longest plan's price, then "or" the
@@ -354,7 +262,8 @@ export function HomeScreen({ navigation }: Props) {
         key: `promo:${promo.id}`,
         title,
         imageUrl: promo.imageUrl,
-        art: promo.imageUrl ? undefined : <PromoArt preset={promo.artPreset} />,
+        art: <PromoArt preset={promo.artPreset} frame="card" />,
+        animateArt: true,
         badge: kicker ? { label: kicker, ...PRESET_BADGE[promo.artPreset] } : null,
         blurb: promoText(language, promo.bodyEn, promo.bodyMm),
         blurbLines: 3,
@@ -366,297 +275,186 @@ export function HomeScreen({ navigation }: Props) {
     [language, isAuthenticated, t, runPromo, planNote],
   );
 
-  const slides = useMemo<HubHeroSlide[]>(() => {
-    const episodesOf = (n: number) =>
-      n === 1 ? t.hubs.series.episodesOne : t.hubs.series.episodes.replace("{n}", String(n));
-    const build = (pick: HeroPick): HubHeroSlide => {
-      if (pick.kind === "series") {
-        const series = pick.series;
-        const isNew = isRecentlyAdded(series.createdAt);
-        return {
-          key: series.id,
-          title: series.title,
-          imageUrl: series.posterUrl ?? series.coverUrl,
-          isNew,
-          accessType: series.accessType,
-          // The board's SERIES tag, so a series reads apart from a movie among the promos.
-          tags: [t.search.series],
-          kicker: isNew ? t.browse.recentlyAdded : t.hub.featured,
-          rating: series.rating > 0 ? series.rating : null,
-          meta: [yearOf(series), episodesOf(series.episodeCount), series.genre || null],
-          blurb: localizedDescription(series, language) || null,
-          primary: {
-            kind: "play",
-            label: t.player.play,
-            // A series opens its page, where the episodes (and Resume) are.
-            onPress: () => openSeries(series),
-            accessibilityLabel: t.hub.actionTitleA11y.replace("{action}", t.player.play).replace("{title}", series.title),
-          },
-          secondary: {
-            label: t.hub.myList,
-            toggled: !!savedIds?.includes(series.id),
-            onPress: () => toggleSaved(series.id),
-          },
-          info: {
-            icon: "information-circle-outline",
-            onPress: () => openSeries(series),
-            accessibilityLabel: t.hub.moreAbout.replace("{title}", series.title),
-          },
-        };
-      }
-      const movie = pick.movie;
-      const isNew = isRecentlyAdded(movie.createdAt);
-      // The board's white Play: the player when the viewer can watch; the
-      // movie's page (where Subscribe and the locked note live) when not —
-      // and while a signed-in viewer's subscription is still on its way.
-      const canWatch = !(movieAccessType(movie) !== "FREE" && subscriptionPending) && hasAccess(movieAccessType(movie), isSubscribed);
-      return {
-        key: movie.id,
-        title: movie.title,
-        // The stage is portrait: the poster first, the cover if that is all there is.
-        imageUrl: movie.posterUrl ?? movie.coverUrl,
-        isNew,
-        accessType: movieAccessType(movie),
-        kicker: isNew ? t.browse.recentlyAdded : t.hub.featured,
-        rating: movie.rating > 0 ? movie.rating : null,
-        meta: [yearOf(movie), formatDuration(movie.duration), movie.genre || null],
-        blurb: localizedDescription(movie, language) || null,
+  const adSlides = useMemo(() => {
+    const promos = showcase?.hero.slice(0, HOME_HERO_MAX_PROMOS).map(buildPromo);
+    return promos?.length
+      ? promos.map((slide) => ({ ...slide, artLabel: t.home.advertisement }))
+      : PLACEHOLDER_ADS;
+  }, [showcase?.hero, buildPromo, t.home.advertisement]);
+
+  const movieSlides = useMemo<HubHeroSlide[]>(
+    () => (newestMovies ?? []).slice(0, HOME_HERO_COUNT).map((movie) => ({
+      key: movie.id,
+      title: movie.title,
+      imageUrl: movie.coverUrl ?? movie.posterUrl,
+      art: <HomeArtwork scene="cinema" />,
+      animateArt: true,
+      onOpen: () => openMovie(movie),
+    })),
+    [newestMovies, openMovie],
+  );
+  const featuredMovies: HubHeroSlide[] = movieLoadFailed
+    ? [{
+        key: "movies-error",
+        title: t.common.somethingWentWrong,
+        imageUrl: null,
+        art: <HomeArtwork scene="cinema" />,
+        blurb: t.common.networkError,
         primary: {
-          kind: "play",
-          label: t.player.play,
-          onPress: canWatch ? () => playMovie(movie.id) : () => openMovie(movie),
-          accessibilityLabel: t.hub.actionTitleA11y.replace("{action}", t.player.play).replace("{title}", movie.title),
+          kind: "commit",
+          icon: "refresh",
+          label: t.common.retry,
+          onPress: retryMovies,
+          disabled: moviesQuery.isFetching,
         },
-        secondary: {
-          label: t.hub.myList,
-          toggled: !!savedIds?.includes(movie.id),
-          onPress: () => toggleSaved(movie.id),
-        },
-        info: {
-          icon: "information-circle-outline",
-          onPress: () => openMovie(movie),
-          accessibilityLabel: t.hub.moreAbout.replace("{title}", movie.title),
-        },
-      };
-    };
-    const titleSlides = heroPicks(newestMovies ?? [], newestSeries ?? []).map(build);
-    const promoSlides = (showcase?.hero ?? []).slice(0, HOME_HERO_MAX_PROMOS).map(buildPromo);
-    return interleave(titleSlides, promoSlides);
-  }, [newestMovies, newestSeries, showcase, buildPromo, t, language, savedIds, isSubscribed, subscriptionPending, openSeries, openMovie, playMovie, toggleSaved]);
-  const heroEmpty = useMemo(
-    () => ({ title: t.hub.emptyMoviesTitle, message: t.hub.emptyMoviesBody, seed: "home" }),
-    [t],
-  );
+      }]
+    : movieSlides;
 
-  /* ---- the rows ---- */
-  // Continue watching is listed only while it has (or may still get)
-  // something to show (HomeRows explains). The Lottery banner is always the
-  // first section under the hero (owner, 2026-10-15), so it alone takes the
-  // first section's gap. The "Why MyanFlix" value strip that followed it was
-  // removed from the phone (owner, 2026-11-10).
-  const continuePresent = useContinueWatchingPresent(isAuthenticated);
-  const rows = useMemo<HomeRowKind[]>(
-    () =>
-      isAuthenticated
-        ? [
-            "lottery",
-            ...(continuePresent ? (["continue"] as const) : []),
-            "spotlight",
-            "recent",
-            "series",
-            "top10",
-            "booksBand",
-            "books",
-            "rated",
-            "because",
-            "coming",
-            "web",
-          ]
-        : ["lottery", "spotlight", "recent", "series", "top10", "booksBand", "rated", "coming", "web"],
-    [isAuthenticated, continuePresent],
-  );
+  const defaultFrame = homeHeroCardSize(windowWidth, windowHeight, theme.layout.screenPadding);
+  const [movieFrame, setMovieFrame] = useState<{ width: number; height: number } | null>(null);
+  const measureMovieFrame = useCallback(({ nativeEvent: { layout } }: LayoutChangeEvent) => {
+    setMovieFrame((previous) =>
+      previous?.width === layout.width && previous.height === layout.height
+        ? previous
+        : { width: layout.width, height: layout.height },
+    );
+  }, []);
+  // With larger text the movie frame can grow. Match its measured size and
+  // discard the old measurement when the viewport width changes.
+  const matchesWidth = movieFrame && Math.abs(movieFrame.width - defaultFrame.width) < 1;
+  const featureFrame = !moviesQuery.isLoading && matchesWidth
+    ? movieFrame
+    : defaultFrame;
 
-  /** The spotlight's white button: Play (the player when the viewer can watch), a series' page, a book's reader. */
-  const spotlightPrimary = useCallback(
-    (title: ShowcaseTitle) => {
-      if (title.type === "SERIES") return openSeries(title);
-      if (title.type === "BOOK") return navigation.navigate("BookReader", { bookId: title.id });
-      return playMovie(title.id);
-    },
-    [openSeries, navigation, playMovie],
-  );
-  const movieRows = useMemo<Record<"top10" | "rated", MovieRowSpec>>(
-    () => ({
-      top10: {
-        title: t.home.top10,
-        variant: "ranked",
-        // The Movies hub's Popular shelf spells its query the same way: one cache entry for both.
-        query: { sort: "mostViewed", limit: HOME_ROW_LIMIT },
-        meta: (movie) => [yearOf(movie), movie.genre || null],
-        seeAll: { sort: "mostViewed" },
-      },
-      rated: {
-        title: t.browse.topRated,
-        variant: "poster",
-        // movieFiltersToQuery's spelling of Top rated (rated titles only) — the hub's shelf and its See all list the same titles.
-        query: { ...movieFiltersToQuery({ ...createMovieFilters(), sort: "rating" }), limit: HOME_ROW_LIMIT },
-        showRating: true,
-        meta: (movie) => [yearOf(movie)],
-        seeAll: { sort: "rating" },
-      },
-    }),
-    [t],
-  );
-  const renderRow = useCallback(
-    (kind: HomeRowKind, index: number) => {
-      const first = index === 0;
-      switch (kind) {
-        case "lottery":
-          return <LotteryHomeBanner first={first} onOpen={() => navigation.navigate("LotteryTab")} />;
-        case "spotlight":
-          return (
-            <SpotlightBanner
-              spotlight={showcase?.spotlight ?? null}
-              onPrimary={spotlightPrimary}
-              onDetails={openTitle}
-              first={first}
-            />
-          );
-        case "booksBand":
-          return (
-            <BooksBand
-              signedIn={isAuthenticated}
-              onOpenShelf={actions.seeAllBooks}
-              onSignIn={signIn}
-              first={first}
-            />
-          );
-        case "coming":
-          return (
-            <ComingSoonStrip
-              promos={showcase?.comingSoon ?? []}
-              settings={showcase?.settings ?? null}
-              onPromo={runPromo}
-              first={first}
-            />
-          );
-        case "web":
-          return <AlsoOnWeb webUrl={showcase?.settings.webUrl ?? null} first={first} />;
-        case "continue":
-          return <ContinueWatchingRow actions={actions} first={first} />;
-        case "recent":
-          return (
-            <RecentlyAddedRow
-              movies={newestMovies}
-              loading={moviesQuery.isLoading}
-              actions={actions}
-              first={first}
-            />
-          );
-        case "series":
-          return <NewSeriesRow series={newestSeries} loading={seriesQuery.isLoading} actions={actions} first={first} />;
-        case "books":
-          return <NewBooksRow enabled={isAuthenticated} actions={actions} first={first} />;
-        case "top10":
-          return <MovieQueryRow spec={movieRows.top10} actions={actions} first={first} />;
-        case "rated":
-          return <MovieQueryRow spec={movieRows.rated} actions={actions} first={first} />;
-        case "because":
-          return <BecauseYouWatchedRow actions={actions} first={first} />;
-        default:
-          return null;
-      }
-    },
-    [
-      navigation,
-      actions,
-      newestMovies,
-      newestSeries,
-      moviesQuery.isLoading,
-      seriesQuery.isLoading,
-      isAuthenticated,
-      movieRows,
-      showcase,
-      spotlightPrimary,
-      openTitle,
-      signIn,
-      runPromo,
-    ],
-  );
+  const [adTop, setAdTop] = useState(0);
+  const [moviesTop, setMoviesTop] = useState(0);
+  const [booksTop, setBooksTop] = useState(0);
+  const measureAdsTop = useCallback(({ nativeEvent: { layout } }: LayoutChangeEvent) => setAdTop(layout.y), []);
+  const measureMoviesTop = useCallback(({ nativeEvent: { layout } }: LayoutChangeEvent) => setMoviesTop(layout.y), []);
+  const measureBooksTop = useCallback(({ nativeEvent: { layout } }: LayoutChangeEvent) => setBooksTop(layout.y), []);
 
-  /* ---- Retry and pull-to-refresh: every row on screen ---- */
-  const refetchAll = useCallback(
-    () =>
-      Promise.allSettled([
-        queryClient.invalidateQueries({ queryKey: ["movies"] }),
-        queryClient.invalidateQueries({ queryKey: ["series"] }),
-        queryClient.invalidateQueries({ queryKey: homeShowcaseKey(isAuthenticated) }),
-        ...(isAuthenticated
-          ? [
-              queryClient.invalidateQueries({ queryKey: ["books"] }),
-              queryClient.invalidateQueries({ queryKey: ["watch-history"] }),
-            ]
-          : []),
-      ]),
-    [queryClient, isAuthenticated],
-  );
+  const renderRow = useCallback((kind: HomeRowKind) => {
+    if (kind === "lottery") {
+      return (
+        <View style={styles.lotterySection}>
+          <LotteryHomeBanner onOpen={openLottery} frameWidth={featureFrame.width} frameHeight={featureFrame.height} />
+        </View>
+      );
+    }
+    return <ComingSoonStrip promos={showcase?.comingSoon ?? []} settings={showcase?.settings ?? null} onPromo={runPromo} />;
+  }, [openLottery, featureFrame.width, featureFrame.height, showcase?.comingSoon, showcase?.settings, runPromo]);
+
   const [pulling, setPulling] = useState(false);
   const refresh = useCallback(() => {
     setPulling(true);
-    void refetchAll().finally(() => setPulling(false));
-  }, [refetchAll]);
-  const retry = useCallback(() => void refetchAll(), [refetchAll]);
+    void Promise.allSettled([
+      queryClient.invalidateQueries({ queryKey: ["movies"] }),
+      queryClient.invalidateQueries({ queryKey: homeShowcaseKey(isAuthenticated) }),
+      ...(isAuthenticated ? [refetchSubscription()] : []),
+      ...(showBooks ? [refetchBooks()] : []),
+    ]).finally(() => setPulling(false));
+  }, [queryClient, isAuthenticated, showBooks, refetchSubscription, refetchBooks]);
 
-  /* ---- render ---- */
-  // The showcase is asked for alongside the two catalogue pages, so the hero
-  // does not usually grow its promo slides a moment after it first paints.
-  // But it never holds the page hostage: once movies and series are in, the
-  // skeleton waits for it only on its FIRST try and for at most
-  // HOME_SHOWCASE_GRACE_MS. A slow answer, or one being retried after a
-  // network/server error, lets the normal rows show; promos join when it lands.
-  const catalogueLoading = moviesQuery.isLoading || seriesQuery.isLoading;
-  const [showcaseGraceOver, setShowcaseGraceOver] = useState(false);
-  useEffect(() => {
-    if (catalogueLoading || !showcaseQuery.isLoading || showcaseGraceOver) return;
-    const timer = setTimeout(() => setShowcaseGraceOver(true), HOME_SHOWCASE_GRACE_MS);
-    return () => clearTimeout(timer);
-  }, [catalogueLoading, showcaseQuery.isLoading, showcaseGraceOver]);
-  const waitForShowcase = showcaseQuery.isLoading && showcaseQuery.failureCount === 0 && !showcaseGraceOver;
-  let body;
-  if (catalogueLoading || waitForShowcase) {
-    body = <HomeSkeleton />;
-  } else if (moviesQuery.isError && seriesQuery.isError && !moviesQuery.data && !seriesQuery.data) {
-    // Both first requests failed and nothing is in hand: the app's error state.
-    body = <HubError onAction={retry} busy={moviesQuery.isFetching || seriesQuery.isFetching} />;
-  } else {
-    body = (
-      <HubBrowseList
-        scroll={scroll}
-        header={
-          <HubHero
-            slides={slides}
-            accessibilityLabel={t.home.featuredTitles}
-            empty={heroEmpty}
-            scrollY={scroll.scrollY}
-            paused={!isFocused}
-            pager="dots"
-          />
-        }
-        rows={rows}
-        rowKey={rowKey}
-        renderRow={renderRow}
-        onRefresh={refresh}
-        refreshing={pulling}
-      />
-    );
-  }
+  const heroEmpty = {
+    title: t.hub.emptyMoviesTitle,
+    message: t.hub.emptyMoviesBody,
+    seed: "home",
+    art: <HomeArtwork scene="cinema" />,
+  };
 
   return (
     <View style={styles.container}>
       <HubChromeContext.Provider value={chromeHeight}>
         {/* The page the glass blurs; it starts one pixel down so TalkBack reads
             the bar first (see GlassTarget). */}
-        <GlassTarget targetRef={blurTargetRef}>{body}</GlassTarget>
+        <GlassTarget targetRef={blurTargetRef}>
+          <HubBrowseList
+            scroll={scroll}
+            header={
+              <View style={[styles.featuredHeader, { paddingTop: chromeHeight + theme.spacing.sm }]}>
+                <LinearGradient colors={TOP_LIGHT} style={styles.topLight} pointerEvents="none" />
+                <View onLayout={measureAdsTop}>
+                  <HomeCardFrame finish="ads" style={{ width: defaultFrame.width }}>
+                    <HubHero
+                      presentation="adCard"
+                      slides={adSlides}
+                      accessibilityLabel={t.home.advertisements}
+                      empty={heroEmpty}
+                      scrollY={scroll.scrollY}
+                      scrollTop={adTop}
+                      paused={!isFocused}
+                      pager="dots"
+                    />
+                  </HomeCardFrame>
+                </View>
+                <View onLayout={measureMoviesTop}>
+                  <HomeCardFrame finish="movies" style={{ width: defaultFrame.width }}>
+                    {moviesQuery.isLoading ? (
+                      <HomeSkeleton />
+                    ) : (
+                      <HubHero
+                        presentation="card"
+                        slides={featuredMovies}
+                        accessibilityLabel={t.home.featuredTitles}
+                        empty={heroEmpty}
+                        scrollY={scroll.scrollY}
+                        scrollTop={moviesTop}
+                        onFrameLayout={measureMovieFrame}
+                        paused={!isFocused}
+                        pager="dots"
+                      />
+                    )}
+                    <View style={styles.moviesOverlay} pointerEvents="box-none">
+                      <View style={styles.moviesLabels} pointerEvents="none">
+                        <ThemedText
+                          accessibilityRole="header"
+                          variant="display"
+                          weight="extrabold"
+                          maxFontSizeMultiplier={1.5}
+                          numberOfLines={1}
+                          adjustsFontSizeToFit
+                          minimumFontScale={0.8}
+                          style={styles.moviesTitle}
+                        >
+                          {t.search.movies}
+                        </ThemedText>
+                        <ThemedText variant="caption" color={theme.colors.textBody} maxFontSizeMultiplier={1.5} numberOfLines={1}>
+                          {t.browse.recentlyAdded}
+                        </ThemedText>
+                      </View>
+                      <PressableScale onPress={browseMovies} accessibilityLabel={t.hub.allMovies} dimOnPress style={styles.moviesChip}>
+                        <ThemedText variant="caption" weight="extrabold" color={theme.colors.text} maxFontSizeMultiplier={1.5} style={styles.moviesChipText}>
+                          {t.common.seeAll}
+                        </ThemedText>
+                        <Ionicons name="arrow-up-outline" size={14} color={theme.colors.text} style={styles.moviesArrow} accessible={false} />
+                      </PressableScale>
+                    </View>
+                  </HomeCardFrame>
+                </View>
+                {showBooks && (
+                  <View onLayout={measureBooksTop}>
+                    <HomeBooksCard
+                      books={booksQuery.data?.pages[0]?.items}
+                      loading={booksQuery.isLoading}
+                      unavailable={booksQuery.isError || booksQuery.fetchStatus === "paused"}
+                      frame={featureFrame}
+                      scrollY={scroll.scrollY}
+                      scrollTop={booksTop}
+                      paused={!isFocused}
+                      onOpen={openBook}
+                      onBrowse={browseBooks}
+                    />
+                  </View>
+                )}
+              </View>
+            }
+            rows={HOME_ROWS}
+            rowKey={rowKey}
+            renderRow={renderRow}
+            onRefresh={refresh}
+            refreshing={pulling}
+          />
+        </GlassTarget>
       </HubChromeContext.Provider>
 
       {/* The scroll-edge fade, brought in by scroll — under the bar, over the page. */}
@@ -667,9 +465,40 @@ export function HomeScreen({ navigation }: Props) {
   );
 }
 
-/** How long a finished catalogue waits for a slow showcase before painting without it. */
-const HOME_SHOWCASE_GRACE_MS = 1500;
-
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: theme.colors.background },
+  featuredHeader: { gap: HOME_CARD_GAP },
+  topLight: { position: "absolute", top: 0, left: 0, right: 0, height: 156 },
+  moviesOverlay: {
+    position: "absolute",
+    top: theme.spacing.sm,
+    start: theme.spacing.md,
+    end: theme.spacing.md,
+    flexDirection: "row",
+    alignItems: "flex-start",
+    justifyContent: "space-between",
+    gap: theme.spacing.sm,
+  },
+  moviesLabels: { flex: 1, minWidth: 0, gap: 3 },
+  moviesTitle: {
+    fontSize: 30,
+    textShadowColor: withAlpha(theme.colors.background, 0.85),
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 5,
+  },
+  moviesChip: {
+    flexShrink: 1,
+    minHeight: theme.layout.minTouch,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingHorizontal: 12,
+    borderRadius: theme.radius.pill,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: theme.colors.borderStrong,
+    backgroundColor: "#190F18BD",
+  },
+  moviesChipText: { flexShrink: 1 },
+  moviesArrow: { transform: [{ rotate: "45deg" }] },
+  lotterySection: { marginTop: HOME_CARD_GAP },
 });
