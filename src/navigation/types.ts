@@ -1,6 +1,15 @@
 import type { NavigatorScreenParams } from "@react-navigation/native";
 import type { LotteryTabParamList } from "@/lottery/navigation/types";
 
+export interface MovieArtworkOrigin {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  radius: number;
+  artUrl: string;
+}
+
 export type AuthStackParamList = {
   /** `phone` pre-fills the number — set when "Forgot password" hands the user back to sign in. */
   Login: { phone?: string } | undefined;
@@ -26,7 +35,7 @@ export type AuthStackParamList = {
  * mounts routes that actually appear in a stack's state.
  */
 export type MediaDetailParamList = {
-  MovieDetails: { movieId: string };
+  MovieDetails: { movieId: string; artworkOrigin?: MovieArtworkOrigin };
   SeriesDetails: { seriesId: string };
   CategoryDetail: { categoryId: string };
   /**
@@ -144,6 +153,8 @@ export type RootStackParamList = {
   Auth: NavigatorScreenParams<AuthStackParamList>;
   /** In place of Auth when a saved session could not be checked (offline) — see RootNavigator. */
   SessionOffline: undefined;
+  OfflineLibrary: { movieId: string; title: string; duration: number } | undefined;
+  OfflineMovie: {movieId:string};
   Main: NavigatorScreenParams<MainTabParamList>;
   Player: { movieId: string };
   /**

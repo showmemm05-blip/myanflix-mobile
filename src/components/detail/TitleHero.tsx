@@ -59,6 +59,7 @@ interface Props {
   /** Shown instead of the art when there is none. */
   fallbackIcon?: keyof typeof Ionicons.glyphMap;
   children?: ReactNode;
+  revealCopy?: boolean;
 }
 
 export function useTitleHeroHeight(): number {
@@ -78,7 +79,7 @@ export function useTitleHeroHeight(): number {
  * zIndex keeps the half of the action that hangs below the hero tappable over
  * the body that follows it.
  */
-export function TitleHero({ title, artUrl, accessType, kindLabel, subline, action, fallbackIcon = "film-outline", children }: Props) {
+export function TitleHero({ title, artUrl, accessType, kindLabel, subline, action, fallbackIcon = "film-outline", children, revealCopy = false }: Props) {
   const heroHeight = useTitleHeroHeight();
   const insets = useSafeAreaInsets();
   const reduceMotion = useReducedMotion();
@@ -87,19 +88,27 @@ export function TitleHero({ title, artUrl, accessType, kindLabel, subline, actio
   const artScale = useSharedValue(reduceMotion ? 1 : 1.08);
   const artOpacity = useSharedValue(reduceMotion ? 1 : 0.3);
   const actionIn = useSharedValue(reduceMotion ? 1 : 0);
+  const copyIn = useSharedValue(revealCopy && !reduceMotion ? 0 : 1);
 
   useEffect(() => {
     if (reduceMotion) {
       artScale.value = 1;
       artOpacity.value = 1;
       actionIn.value = 1;
+      copyIn.value = 1;
       return;
     }
     const easing = Easing.bezier(0.2, 0.8, 0.2, 1);
     artScale.value = withTiming(1, { duration: 320, easing });
     artOpacity.value = withTiming(1, { duration: 320, easing });
-    actionIn.value = withDelay(120, withTiming(1, { duration: 400, easing }));
-  }, [reduceMotion, artScale, artOpacity, actionIn]);
+    actionIn.value = withDelay(revealCopy ? 185 : 120, withTiming(1, { duration: revealCopy ? 235 : 400, easing }));
+    copyIn.value = revealCopy ? withDelay(120, withTiming(1, { duration: 275, easing })) : 1;
+  }, [reduceMotion, artScale, artOpacity, actionIn, copyIn, revealCopy]);
+
+  const copyStyle = useAnimatedStyle(() => ({
+    opacity: copyIn.value,
+    transform: [{ translateY: (1 - copyIn.value) * 8 }],
+  }));
 
   const artStyle = useAnimatedStyle(() => ({ opacity: artOpacity.value, transform: [{ scale: artScale.value }] }));
   const actionStyle = useAnimatedStyle(() => ({
@@ -137,9 +146,10 @@ export function TitleHero({ title, artUrl, accessType, kindLabel, subline, actio
         />
       </View>
 
-      <View
+      <Animated.View
         style={[
           styles.text,
+          revealCopy && copyStyle,
           { paddingTop: insets.top + 64 },
           action ? { paddingRight: ACTION_LANE } : styles.textNoAction,
         ]}
@@ -163,7 +173,7 @@ export function TitleHero({ title, artUrl, accessType, kindLabel, subline, actio
           </ThemedText>
         ) : null}
         {children}
-      </View>
+      </Animated.View>
 
       {action ? (
         <Animated.View style={[styles.actionSlot, actionStyle]}>
@@ -208,11 +218,21 @@ function HeroActionButton({ action }: { action: HeroAction }) {
 }
 
 /** The hero's silhouette while the title loads: the art block, then the title lines. */
-export function TitleHeroSkeleton() {
+export function TitleHeroSkeleton({ artUrl }: { artUrl?: string } = {}) {
   const heroHeight = useTitleHeroHeight();
   return (
     <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-      <Skeleton width="100%" height={heroHeight} radius="xs" style={styles.skeletonArt} />
+      {artUrl ? (
+        <View style={{ height: heroHeight }}>
+          <Image source={{ uri: artUrl }} style={StyleSheet.absoluteFill} contentFit="cover" accessible={false} />
+          <LinearGradient
+            colors={[withAlpha(theme.colors.background, 0), theme.colors.background]}
+            style={styles.skeletonScrim}
+          />
+        </View>
+      ) : (
+        <Skeleton width="100%" height={heroHeight} radius="xs" style={styles.skeletonArt} />
+      )}
       <View style={styles.skeletonText}>
         <Skeleton width="62%" height={30} radius="sm" />
         <Skeleton width="38%" height={14} radius="xs" style={styles.skeletonGap} />
@@ -255,6 +275,7 @@ const styles = StyleSheet.create({
   /** The play triangle's optical centre sits right of its box. */
   playGlyph: { marginLeft: 3 },
   skeletonArt: { borderRadius: 0 },
+  skeletonScrim: { position: "absolute", bottom: 0, left: 0, right: 0, height: "55%" },
   skeletonText: { marginTop: -60, paddingHorizontal: theme.layout.screenPadding },
   skeletonGap: { marginTop: 14 },
   skeletonStats: { flexDirection: "row", gap: theme.spacing.md, marginTop: HERO_BODY_OFFSET },

@@ -1,3 +1,4 @@
+import { prioritizePlayer } from "@/downloads/downloads";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AppState, BackHandler, StatusBar, Pressable, Share, View, StyleSheet } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -150,6 +151,7 @@ function sameSeconds(a: readonly number[], b: readonly number[]): boolean {
 }
 
 export function PlayerScreen({ route, navigation }: Props) {
+  useEffect(()=>{prioritizePlayer(true);return ()=>prioritizePlayer(false);},[]);
   const routeMovieId = route.params.movieId;
   const { t } = useLanguage();
   useKeepAwake();

@@ -3,7 +3,6 @@ import {
   AccessibilityInfo,
   AppState,
   Pressable,
-  ScrollView,
   StyleSheet,
   View,
   useWindowDimensions,
@@ -12,6 +11,7 @@ import {
   type NativeSyntheticEvent,
   type ScrollViewInstance,
   type StyleProp,
+  type ViewInstance,
   type ViewStyle,
 } from "react-native";
 import { Image } from "expo-image";
@@ -22,6 +22,7 @@ import Animated, {
   cancelAnimation,
   runOnJS,
   useAnimatedReaction,
+  useAnimatedScrollHandler,
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
@@ -49,6 +50,7 @@ import {
 } from "@/components/hub/hubLayout";
 import { useLanguage } from "@/localization/LanguageProvider";
 import { theme, withAlpha } from "@/theme";
+import type { MovieArtworkOrigin } from "@/navigation/types";
 import type { AccessType } from "@/types/movie";
 
 type IconName = keyof typeof Ionicons.glyphMap;
@@ -161,8 +163,10 @@ export interface HubHeroSlide {
   primary?: HubHeroPrimary | null;
   secondary?: HubHeroSecondary | null;
   info?: HubHeroIconAction | null;
-  /** Opens the book cover or a poster slide without separate actions. */
+  /** Opens the book cover or the poster surface outside its action buttons. */
   onOpen?: () => void;
+  /** Movie artwork can expand from this slide into its details screen. */
+  onOpenMovie?: (origin?: MovieArtworkOrigin) => void;
   /**
    * Home's promo slides. All optional and additive — a hub slide sets none.
    * `art` is drawn when there is no `imageUrl` (instead of HubFallbackArt);
@@ -332,6 +336,11 @@ export function HubHero({
   const isFocused = useIsFocused();
   const scrollRef = useRef<ScrollViewInstance>(null);
   const count = slides.length;
+  const swipeOffset = useSharedValue(0);
+  const tiltArtwork = count > 1 && !reduceMotion && slides.some((slide) => slide.onOpenMovie);
+  const trackSwipe = useAnimatedScrollHandler((event) => {
+    swipeOffset.value = event.contentOffset.x;
+  });
 
   const [index, setIndex] = useState(0);
   const current = Math.min(index, Math.max(0, count - 1));
@@ -531,8 +540,10 @@ export function HubHero({
   return (
     <View style={cardPlacement}>
       <View style={card ? styles.cardFrame : undefined} onLayout={onFrameLayout}>
-        <ScrollView
+        <Animated.ScrollView
           ref={scrollRef}
+          onScroll={tiltArtwork ? trackSwipe : undefined}
+          scrollEventThrottle={tiltArtwork ? 16 : undefined}
           horizontal
           pagingEnabled
           bounces={false}
@@ -552,6 +563,8 @@ export function HubHero({
               index={i}
               count={count}
               active={i === current}
+              swipeOffset={tiltArtwork && !screenReader && slide.onOpenMovie ? swipeOffset : undefined}
+              expandArtwork={!reduceMotion && !screenReader}
               playArtMotion={slide.animateArt === true && i === current && visible && !reduceMotion && !screenReader}
               card={card}
               adCard={adCard}
@@ -568,7 +581,7 @@ export function HubHero({
               carouselLabel={accessibilityLabel}
             />
           ))}
-        </ScrollView>
+        </Animated.ScrollView>
         {card && <View pointerEvents="none" style={styles.cardOutline} />}
       </View>
 
@@ -670,6 +683,8 @@ interface SlideProps {
   count: number;
   active: boolean;
   playArtMotion: boolean;
+  swipeOffset?: SharedValue<number>;
+  expandArtwork: boolean;
   card: boolean;
   adCard: boolean;
   bookCard: boolean;
@@ -692,6 +707,8 @@ const HeroSlide = memo(function HeroSlide({
   count,
   active,
   playArtMotion,
+  swipeOffset,
+  expandArtwork,
   card,
   adCard,
   bookCard,
@@ -725,6 +742,25 @@ const HeroSlide = memo(function HeroSlide({
     .filter(Boolean)
     .join(", ");
   const imageUrl = slide.imageUrl;
+  const artworkRef = useRef<ViewInstance>(null);
+  const displayedImage = useRef<string | null>(null);
+  const open = () => {
+    if (!slide.onOpenMovie) {
+      slide.onOpen?.();
+      return;
+    }
+    const frame = artworkRef.current;
+    if (!expandArtwork || !frame || !imageUrl || imageUrl === failedImage || displayedImage.current !== imageUrl) {
+      slide.onOpenMovie();
+      return;
+    }
+    frame.measureInWindow((x, y, width, height) => {
+      const origin = width > 0 && height > 0
+        ? { x, y, width, height, artUrl: imageUrl, radius: card ? theme.radius["2xl"] : 0 }
+        : undefined;
+      slide.onOpenMovie?.(origin);
+    });
+  };
   const artwork = imageUrl && imageUrl !== failedImage ? (
     <Image
       source={{ uri: imageUrl }}
@@ -734,13 +770,17 @@ const HeroSlide = memo(function HeroSlide({
       transition={220}
       cachePolicy="memory-disk"
       priority={index === 0 ? "high" : "normal"}
+      onDisplay={slide.onOpenMovie ? () => { displayedImage.current = imageUrl; } : undefined}
       onError={card ? () => setFailedImage(imageUrl) : undefined}
       accessible={false}
     />
   ) : slide.art ?? <HubFallbackArt seed={slide.key} format="hero" />;
   const foot = cover ? COVER_FOOT : card ? HOME_MOVIE_FOOT : POSTER_FOOT;
   const myanmarTitle = hasMyanmar(slide.title);
-  const opensPoster = !cover && slide.onOpen && !slide.primary && !slide.secondary && !slide.info;
+  const opensPoster = !cover && !!(slide.onOpen || slide.onOpenMovie);
+  const hasActions = !!(slide.primary || slide.secondary || slide.info);
+  const opensBehindActions = opensPoster && hasActions;
+  const openLabel = `${t.hub.moreAbout.replace("{title}", slide.title)}, ${tagRowLabel}`;
   const slideFrame = {
     style: [styles.slide, { width, minHeight }],
     onLayout: (event: LayoutChangeEvent) => onMeasure(event.nativeEvent.layout.height),
@@ -751,8 +791,17 @@ const HeroSlide = memo(function HeroSlide({
 
   const content = (
     <>
-      <View style={styles.art} pointerEvents="none">
-        {slide.animateArt ? <PromoArtwork playing={playArtMotion}>{artwork}</PromoArtwork> : artwork}
+      <View
+        ref={slide.onOpenMovie ? artworkRef : undefined}
+        collapsable={slide.onOpenMovie ? false : undefined}
+        style={styles.art}
+        pointerEvents="none"
+      >
+        {swipeOffset ? (
+          <SwipeArtwork offset={swipeOffset} index={index} width={width}>{artwork}</SwipeArtwork>
+        ) : slide.animateArt ? (
+          <PromoArtwork playing={playArtMotion}>{artwork}</PromoArtwork>
+        ) : artwork}
         {cover && <View style={[StyleSheet.absoluteFill, styles.coverWash]} />}
         {!adCard && !bookCard && (
           <>
@@ -769,13 +818,24 @@ const HeroSlide = memo(function HeroSlide({
           </>
         )}
       </View>
-      <View style={[
-        styles.body,
-        card && styles.cardBody,
-        bookCard && styles.bookCardBody,
-        { paddingTop: topReserve, paddingBottom: bottomReserve },
-        movieCard && { paddingEnd: moviePaddingEnd },
-      ]}>
+      {opensBehindActions && (
+        <Pressable
+          style={StyleSheet.absoluteFill}
+          onPress={open}
+          accessibilityRole="button"
+          accessibilityLabel={openLabel}
+        />
+      )}
+      <View
+        pointerEvents={opensBehindActions ? "box-none" : undefined}
+        style={[
+          styles.body,
+          card && styles.cardBody,
+          bookCard && styles.bookCardBody,
+          { paddingTop: topReserve, paddingBottom: bottomReserve },
+          movieCard && { paddingEnd: moviePaddingEnd },
+        ]}
+      >
         {cover ? (
           <View style={styles.coverStage}>
             <PressableScale
@@ -790,103 +850,108 @@ const HeroSlide = memo(function HeroSlide({
           </View>
         ) : null}
 
-        <View style={[styles.copy, cover && styles.copyCentered]}>
+        <View
+          style={[styles.copy, cover && styles.copyCentered]}
+          pointerEvents={opensBehindActions ? "box-none" : undefined}
+        >
           {movieCard && (
             <View
               style={[styles.movieCopy, { end: -moviePaddingEnd, bottom: -bottomReserve }]}
               pointerEvents="none"
             />
           )}
-          {slide.artLabel && (
-            <ThemedText variant="label" weight="bold" color={theme.colors.text} style={styles.adLabel}>
-              {slide.artLabel}
-            </ThemedText>
-          )}
-          {hasTagRow && (
-            <View style={[styles.tagRow, cover && styles.centerRow]} accessible accessibilityLabel={tagRowLabel}>
-              {badge ? <BadgeChip badge={badge} /> : null}
-              {slide.isNew ? (
-                <View style={[styles.tag, styles.tagNew]}>
-                  <ThemedText variant="overline" color={theme.colors.onPrimary}>
-                    {t.movie.newBadge.toUpperCase()}
-                  </ThemedText>
-                </View>
-              ) : null}
-              {slide.accessType ? <AccessBadge accessType={slide.accessType} /> : null}
-              {tags.map((tag) => (
-                <View key={tag} style={[styles.tag, styles.tagNeutral]}>
-                  <ThemedText variant="overline" color={theme.colors.text}>
-                    {tag.toUpperCase()}
-                  </ThemedText>
-                </View>
-              ))}
-              {slide.kicker ? (
-                <ThemedText variant="caption" weight="semibold" color={theme.colors.textBody} style={styles.kicker}>
-                  {slide.kicker}
-                </ThemedText>
-              ) : null}
-            </View>
-          )}
-
-          <ThemedText
-            weight="black"
-            accessibilityRole="header"
-            accessibilityLabel={hasTagRow ? undefined : `${lead}, ${slide.title}`}
-            maxFontSizeMultiplier={TITLE_MAX_SCALE}
-            numberOfLines={card ? 2 : undefined}
-            style={[
-              styles.title,
-              myanmarTitle ? styles.titleMyanmar : styles.titleLatin,
-              card && (myanmarTitle ? styles.cardTitleMyanmar : styles.cardTitleLatin),
-              (movieCard || bookCard) && !myanmarTitle && styles.spotlightTitleLatin,
-              adCard && !myanmarTitle && styles.adTitleLatin,
-              cover && styles.centerText,
-              !hasTagRow && styles.titleFirst,
-            ]}
-          >
-            {slide.title}
-          </ThemedText>
-
-          <MetaRow slide={slide} centered={cover} compact={bookCard} />
-
-          {slide.blurb ? (
-            <ThemedText
-              variant="muted"
-              color={theme.colors.textMuted}
-              numberOfLines={slide.blurbLines ?? 2}
-              style={[styles.blurb, cover && styles.centerText]}
-            >
-              {slide.blurb}
-            </ThemedText>
-          ) : null}
-
-          {slide.note ? (
-            <View style={[styles.noteRow, cover && styles.centerRow]}>
-              <ThemedText weight="extrabold" color={slide.note.color} tabular style={styles.noteText}>
-                {slide.note.text}
+          <View pointerEvents={opensBehindActions ? "none" : undefined}>
+            {slide.artLabel && (
+              <ThemedText variant="label" weight="bold" color={theme.colors.text} style={styles.adLabel}>
+                {slide.artLabel}
               </ThemedText>
-              {slide.note.sub ? (
-                <ThemedText variant="caption" weight="semibold" color={theme.colors.textMuted} tabular>
-                  {slide.note.sub}
-                </ThemedText>
-              ) : null}
-            </View>
-          ) : null}
+            )}
+            {hasTagRow && (
+              <View style={[styles.tagRow, cover && styles.centerRow]} accessible accessibilityLabel={tagRowLabel}>
+                {badge ? <BadgeChip badge={badge} /> : null}
+                {slide.isNew ? (
+                  <View style={[styles.tag, styles.tagNew]}>
+                    <ThemedText variant="overline" color={theme.colors.onPrimary}>
+                      {t.movie.newBadge.toUpperCase()}
+                    </ThemedText>
+                  </View>
+                ) : null}
+                {slide.accessType ? <AccessBadge accessType={slide.accessType} /> : null}
+                {tags.map((tag) => (
+                  <View key={tag} style={[styles.tag, styles.tagNeutral]}>
+                    <ThemedText variant="overline" color={theme.colors.text}>
+                      {tag.toUpperCase()}
+                    </ThemedText>
+                  </View>
+                ))}
+                {slide.kicker ? (
+                  <ThemedText variant="caption" weight="semibold" color={theme.colors.textBody} style={styles.kicker}>
+                    {slide.kicker}
+                  </ThemedText>
+                ) : null}
+              </View>
+            )}
 
-          {slide.extra ? <View style={styles.extra}>{slide.extra}</View> : null}
+            <ThemedText
+              weight="black"
+              accessibilityRole="header"
+              accessibilityLabel={hasTagRow ? undefined : `${lead}, ${slide.title}`}
+              maxFontSizeMultiplier={TITLE_MAX_SCALE}
+              numberOfLines={card ? 2 : undefined}
+              style={[
+                styles.title,
+                myanmarTitle ? styles.titleMyanmar : styles.titleLatin,
+                card && (myanmarTitle ? styles.cardTitleMyanmar : styles.cardTitleLatin),
+                (movieCard || bookCard) && !myanmarTitle && styles.spotlightTitleLatin,
+                adCard && !myanmarTitle && styles.adTitleLatin,
+                cover && styles.centerText,
+                !hasTagRow && styles.titleFirst,
+              ]}
+            >
+              {slide.title}
+            </ThemedText>
+
+            <MetaRow slide={slide} centered={cover} compact={bookCard} />
+
+            {slide.blurb ? (
+              <ThemedText
+                variant="muted"
+                color={theme.colors.textMuted}
+                numberOfLines={slide.blurbLines ?? 2}
+                style={[styles.blurb, cover && styles.centerText]}
+              >
+                {slide.blurb}
+              </ThemedText>
+            ) : null}
+
+            {slide.note ? (
+              <View style={[styles.noteRow, cover && styles.centerRow]}>
+                <ThemedText weight="extrabold" color={slide.note.color} tabular style={styles.noteText}>
+                  {slide.note.text}
+                </ThemedText>
+                {slide.note.sub ? (
+                  <ThemedText variant="caption" weight="semibold" color={theme.colors.textMuted} tabular>
+                    {slide.note.sub}
+                  </ThemedText>
+                ) : null}
+              </View>
+            ) : null}
+
+            {slide.extra ? <View style={styles.extra}>{slide.extra}</View> : null}
+          </View>
 
           <ActionRow slide={slide} stacked={stacked} />
         </View>
       </View>
     </>
   );
-  if (opensPoster) {
+  if (opensPoster && !hasActions) {
     return (
       <Pressable
         {...slideFrame}
-        onPress={slide.onOpen}
+        onPress={open}
         accessibilityRole="button"
-        accessibilityLabel={`${t.hub.moreAbout.replace("{title}", slide.title)}, ${tagRowLabel}`}
+        accessibilityLabel={openLabel}
       >
         {content}
       </Pressable>
@@ -894,6 +959,27 @@ const HeroSlide = memo(function HeroSlide({
   }
   return <View {...slideFrame}>{content}</View>;
 });
+
+function SwipeArtwork({ offset, index, width, children }: {
+  offset: SharedValue<number>;
+  index: number;
+  width: number;
+  children: ReactNode;
+}) {
+  const style = useAnimatedStyle(() => {
+    const distance = Math.max(-1, Math.min(1, offset.value / width - index));
+    const depth = Math.abs(distance);
+    return {
+      transform: [
+        { perspective: 850 },
+        { rotateY: (distance * -9) + "deg" },
+        { translateX: distance * width * 0.025 },
+        { scale: 1 + depth * 0.09 },
+      ],
+    };
+  });
+  return <Animated.View style={[StyleSheet.absoluteFill, style]}>{children}</Animated.View>;
+}
 
 /** Only the artwork moves. Copy and controls stay fixed while the image settles. */
 function PromoArtwork({ playing, children }: { playing: boolean; children: ReactNode }) {
@@ -963,10 +1049,10 @@ function ActionRow({ slide, stacked }: { slide: HubHeroSlide; stacked: boolean }
   const hasSide = !!secondary || !!info;
   if (!primary && !hasSide) return null;
   return (
-    <View style={[styles.actions, stacked && styles.actionsStacked]}>
+    <View pointerEvents="box-none" style={[styles.actions, stacked && styles.actionsStacked]}>
       {primary ? <PrimaryAction primary={primary} style={stacked ? undefined : styles.grow} /> : null}
       {hasSide ? (
-        <View style={[styles.sideActions, stacked && styles.sideActionsStacked]}>
+        <View pointerEvents="box-none" style={[styles.sideActions, stacked && styles.sideActionsStacked]}>
           {secondary ? <SecondaryAction secondary={secondary} grow={stacked} /> : null}
           {info ? <InfoAction info={info} /> : null}
         </View>

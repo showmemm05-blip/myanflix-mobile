@@ -444,8 +444,8 @@ export function SeriesDetailsScreen({ route, navigation }: Props) {
                   {activeSeason.episodes.map((episode) => {
                     const progress = progressById.get(episode.id);
                     return (
+                      <View key={episode.id}>
                       <SeasonEpisodeItem
-                        key={episode.id}
                         episodeId={episode.id}
                         title={episode.title}
                         episodeNumber={episode.episodeNumber}
@@ -459,6 +459,11 @@ export function SeriesDetailsScreen({ route, navigation }: Props) {
                         progressPercent={progress?.progressPercent ?? null}
                         lastPositionSeconds={progress?.lastPositionSeconds ?? null}
                       />
+                      <Button title={t.downloads.download} icon="download-outline" variant="ghost"
+                        accessibilityLabel={t.downloads.download+" "+episode.title}
+                        onPress={()=>{if(subscriptionQuery.data && !isSubscribed) handleSubscribe();
+                          else navigation.navigate("OfflineLibrary",{movieId:episode.id,title:episode.title,duration:episode.duration});}}/>
+                      </View>
                     );
                   })}
                 </View>

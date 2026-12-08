@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useRef } from "react";
 import { KeyboardAvoidingView, Platform, Share, StyleSheet, View, type ScrollViewInstance } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useAnimatedRef } from "react-native-reanimated";
+import { useAnimatedRef, useReducedMotion } from "react-native-reanimated";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import type { CompositeScreenProps } from "@react-navigation/native";
 import type { BottomTabScreenProps } from "@react-navigation/bottom-tabs";
@@ -9,6 +9,7 @@ import { ThemedText } from "@/components/ui/ThemedText";
 import { FadeInView } from "@/components/ui/FadeInView";
 import { TopBar } from "@/components/layout/TopBar";
 import { GlassBarBackground, GlassScrollFeed, GlassTarget, useGlassBar } from "@/components/layout/GlassBar";
+import { MovieArtworkOpening } from "@/components/detail/MovieArtworkOpening";
 import { TitleHero, TitleHeroSkeleton, HERO_BODY_OFFSET } from "@/components/detail/TitleHero";
 import {
   CategoryChips,
@@ -55,7 +56,9 @@ const DETAIL_RAIL_CARD = 112;
 const TOP_BAR_ROW = 60;
 
 export function MovieDetailsScreen({ route, navigation }: Props) {
-  const { movieId } = route.params;
+  const { movieId, artworkOrigin } = route.params;
+  const reduceMotion = useReducedMotion();
+  const openingArtwork = reduceMotion ? undefined : artworkOrigin;
   const { t, language } = useLanguage();
   const insets = useSafeAreaInsets();
   const dockClearance = useDockClearance();
@@ -153,16 +156,22 @@ export function MovieDetailsScreen({ route, navigation }: Props) {
         selected: isFavorite,
         onPress: () => toggleWatchlist.mutate(movieId),
       },
+      { key:"download",icon:"download-outline",label:t.downloads.download,onPress:()=>{
+        if (!movie) return;
+        if (subscriptionQuery.data && !subscriptionQuery.data.isActive) handleSubscribe();
+        else navigation.navigate("OfflineLibrary",{movieId,title:movie.title,duration:movie.duration});
+      }},
       { key: "comments", icon: "chatbubble-outline", label: t.comments.heading, onPress: scrollToComments },
     ],
     // toggleWatchlist.mutate is stable for the observer's life.
-    [isFavorite, t, movieId, scrollToComments, toggleWatchlist.mutate],
+    [movie,subscriptionQuery.data,handleSubscribe,navigation,isFavorite, t, movieId, scrollToComments, toggleWatchlist.mutate],
   );
 
   if (movieQuery.isLoading) {
     return (
       <View style={styles.container}>
-        <TitleHeroSkeleton />
+        <TitleHeroSkeleton artUrl={openingArtwork?.artUrl} />
+        {openingArtwork && <MovieArtworkOpening key={movieId} origin={openingArtwork} />}
         <TopBar transparent onBack={() => navigation.goBack()} backAccessibilityLabel={t.common.back} />
       </View>
     );
@@ -207,6 +216,7 @@ export function MovieDetailsScreen({ route, navigation }: Props) {
           >
             <TitleHero
               title={movie.title}
+              revealCopy={!!openingArtwork}
               artUrl={movie.posterUrl ?? movie.coverUrl}
               accessType={movieAccessType(movie)}
               kindLabel={t.movie.kindFilm}
@@ -282,6 +292,7 @@ export function MovieDetailsScreen({ route, navigation }: Props) {
         </KeyboardAvoidingView>
       </GlassTarget>
 
+      {openingArtwork && <MovieArtworkOpening key={movieId} origin={openingArtwork} />}
       <GlassBarBackground scrollY={glass.scrollY} height={glass.barHeight} blurTarget={glass.blurTarget} />
       <TopBar
         transparent

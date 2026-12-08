@@ -27,6 +27,7 @@ interface Props {
   isPdf: boolean;
   /** The reader's bookmark sits in this chapter — "Continue reading" + the depth line. */
   bookmarked?: boolean;
+  locked?: boolean;
   /**
    * How far into THIS chapter the bookmark is (0–1), drawn as the crimson
    * line inset on the still. Recovered from the whole-book percentage the
@@ -52,7 +53,7 @@ interface Props {
  * as a whole (that put its words under contrast): its still fades and its
  * words take the secondary inks instead.
  */
-export const ChapterRow = memo(function ChapterRow({ chapter, isPdf, bookmarked, progress, onPress }: Props) {
+export const ChapterRow = memo(function ChapterRow({ chapter, isPdf, bookmarked, progress, locked = false, onPress }: Props) {
   const { t } = useLanguage();
   const reduceMotion = useReducedMotion();
   const ready = chapter.status === "READY";
@@ -65,8 +66,8 @@ export const ChapterRow = memo(function ChapterRow({ chapter, isPdf, bookmarked,
       onPress={ready && onPress ? () => onPress(chapter.id) : undefined}
       disabled={!ready || !onPress}
       accessibilityRole="button"
-      accessibilityLabel={chapter.title}
-      accessibilityState={{ disabled: !ready }}
+      accessibilityLabel={locked && ready ? `${chapter.title}, ${t.books.premiumOnly}` : chapter.title}
+      accessibilityState={{ disabled: !ready || !onPress }}
       style={({ pressed }) => [styles.row, pressed && ready && (reduceMotion ? styles.pressedStill : styles.pressed)]}
     >
       <View style={[styles.thumb, !ready && styles.thumbSoon]}>
@@ -136,7 +137,14 @@ export const ChapterRow = memo(function ChapterRow({ chapter, isPdf, bookmarked,
         )}
       </View>
 
-      {ready && !bookmarked ? <Ionicons name="chevron-forward" size={18} color={theme.colors.textFaint} /> : null}
+      {ready && !bookmarked && (
+        <Ionicons
+          name={locked ? "lock-closed-outline" : "chevron-forward"}
+          size={18}
+          color={locked ? theme.colors.premium : theme.colors.textFaint}
+          accessible={false}
+        />
+      )}
     </Pressable>
   );
 });

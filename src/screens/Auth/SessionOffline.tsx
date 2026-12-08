@@ -1,3 +1,5 @@
+import { useNavigation, type NavigationProp } from "@react-navigation/native";
+import type { RootStackParamList } from "@/navigation/types";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AppState, StyleSheet, View } from "react-native";
 // Deep import, not the "@expo/vector-icons" root: that barrel statically
@@ -25,6 +27,7 @@ import { theme } from "@/theme";
  */
 export function SessionOfflineScreen() {
   const { t } = useLanguage();
+  const navigation=useNavigation<NavigationProp<RootStackParamList>>();
   const { logout } = useAuth();
   const [checking, setChecking] = useState(false);
   const [stillOffline, setStillOffline] = useState(false);
@@ -74,6 +77,7 @@ export function SessionOfflineScreen() {
               void retry();
             }}
           />
+          <AuthButton title={t.downloads.library} icon="download-outline" variant="secondary" onPress={()=>navigation.navigate("OfflineLibrary")}/>
           <AuthButton
             title={t.common.logOut}
             icon="log-out-outline"

@@ -1,3 +1,4 @@
+import { BooksAccessGate } from "@/components/books/BooksAccessNotice";
 import { useEffect, useMemo } from "react";
 import { StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -26,7 +27,16 @@ type Props = NativeStackScreenProps<RootStackParamList, "BookReader">;
  * falls through to the preferred language → the bookmark → the first READY
  * chapter — never a 404, and never chapter 1 before the bookmark has loaded.
  */
-export function BookReaderScreen({ route, navigation }: Props) {
+export function BookReaderScreen(props: Props) {
+  const { navigation } = props;
+  return (
+    <BooksAccessGate onBack={navigation.goBack} onUpgrade={() => navigation.popTo("Main", { screen: "SearchTab", params: { screen: "Subscribe", initial: false } })}>
+      <BookReaderContent {...props} />
+    </BooksAccessGate>
+  );
+}
+
+function BookReaderContent({ route, navigation }: Props) {
   const { bookId, editionId, chapterId, sectionId, pageNumber } = route.params;
   const { t } = useLanguage();
   const readingLanguage = useReaderPrefsStore((s) => s.readingLanguage);

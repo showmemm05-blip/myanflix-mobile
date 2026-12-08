@@ -40,6 +40,7 @@ import { ExpandableText } from "@/components/books/ExpandableText";
 import { LanguagePanel } from "@/components/books/LanguagePanel";
 import { containsMyanmar } from "@/components/books/RichText";
 import { useBook, useBooksList, useChapters, useContents, useReadingProgress } from "@/hooks/useBooks";
+import { useBooksAccess } from "@/hooks/useBooksAccess";
 import { useDockClearance } from "@/hooks/useDockClearance";
 import { useLanguage } from "@/localization/LanguageProvider";
 import { useReaderPrefsStore } from "@/store/readerPrefsStore";
@@ -112,6 +113,12 @@ export function BookDetailsScreen({ route, navigation }: Props) {
   const readingLanguage = useReaderPrefsStore((s) => s.readingLanguage);
   const setReadingLanguage = useReaderPrefsStore((s) => s.setReadingLanguage);
 
+  const { status: booksAccess, subscription } = useBooksAccess();
+  const { refetch: retryBooksAccess } = subscription;
+  const canRead = booksAccess === "premium";
+  const locked = booksAccess === "locked";
+  const checking = booksAccess === "checking";
+
   const bookQuery = useBook(bookId);
   const book = bookQuery.data ?? null;
 
@@ -126,8 +133,8 @@ export function BookDetailsScreen({ route, navigation }: Props) {
 
   const chaptersQuery = useChapters(bookId, selectedEdition?.id);
   const contentsQuery = useContents(bookId, selectedEdition?.id);
-  const progressQuery = useReadingProgress(bookId, selectedEdition?.id);
-  const progress = progressQuery.data ?? null;
+  const progressQuery = useReadingProgress(bookId, canRead ? selectedEdition?.id : undefined);
+  const progress = canRead ? progressQuery.data ?? null : null;
 
   // More by the same author — GET /books?authorId, the author page's own query.
   const authorId = book?.authorRef?.id ?? book?.authorId ?? undefined;
@@ -188,12 +195,20 @@ export function BookDetailsScreen({ route, navigation }: Props) {
 
   const openReader = useCallback(
     (chapterId?: string, target: { sectionId?: string; pageNumber?: number } = {}) => {
-      if (!selectedEdition) return;
+      if (booksAccess === "locked") {
+        navigation.navigate("Subscribe");
+        return;
+      }
+      if (booksAccess === "unavailable") {
+        void retryBooksAccess();
+        return;
+      }
+      if (!canRead || !selectedEdition) return;
       navigation
         .getParent()
         ?.navigate("BookReader", { bookId, editionId: selectedEdition.id, chapterId, ...target });
     },
-    [navigation, bookId, selectedEdition],
+    [navigation, booksAccess, retryBooksAccess, canRead, bookId, selectedEdition],
   );
 
   /**
@@ -280,8 +295,14 @@ export function BookDetailsScreen({ route, navigation }: Props) {
   }
 
   const hasBookmark = progress !== null && progress.progress > 0;
-  const ctaLabel = hasBookmark ? t.books.continueReading : t.books.startReading;
-  const ctaDisabled = !selectedEdition || readyChapterCount === 0;
+  const readLabel = hasBookmark ? t.books.continueReading : t.books.startReading;
+  const ctaLabel = {
+    premium: readLabel,
+    locked: t.books.getPremium,
+    checking: t.books.checkingPremium,
+    unavailable: t.common.retry,
+  }[booksAccess];
+  const ctaDisabled = checking || (canRead && (!selectedEdition || readyChapterCount === 0));
   const formatLabel = book.type === "EDITOR" ? t.books.formatEditor : t.books.formatPdf;
   const chapterTotal = chaptersQuery.data ? chapters.length : (selectedEdition?.chapterCount ?? 0);
   const chapterCountLabel =
@@ -289,7 +310,12 @@ export function BookDetailsScreen({ route, navigation }: Props) {
   const publishedAt = selectedEdition?.publishedAt ?? null;
   const chapterLine = (chapter: BookChapterSummary | null) =>
     chapter ? `${r.chapterLabel.replace("{n}", chapter.number)} · ${chapter.title}` : null;
-  const positionLine = hasBookmark ? chapterLine(bookmark?.chapter ?? null) : chapterLine(firstReady);
+  const positionLine = {
+    premium: hasBookmark ? chapterLine(bookmark?.chapter ?? null) : chapterLine(firstReady),
+    locked: t.books.premiumBody,
+    checking: null,
+    unavailable: t.books.premiumStatusError,
+  }[booksAccess];
   const byLine = t.books.byAuthor.replace("{author}", book.author);
   const startCta = () => openReader(progress?.chapterId ?? undefined);
 
@@ -382,11 +408,16 @@ export function BookDetailsScreen({ route, navigation }: Props) {
                 accessibilityState={{ disabled: ctaDisabled }}
                 style={({ pressed }) => [
                   styles.fab,
+                  locked && styles.premiumFab,
                   ctaDisabled && styles.disabled,
                   pressed && !ctaDisabled && (reduceMotion ? styles.pressedStill : styles.pressed),
                 ]}
               >
-                <Ionicons name="book-outline" size={30} color={theme.colors.onPlay} />
+                <Ionicons
+                  name={locked ? "lock-closed-outline" : booksAccess === "unavailable" ? "refresh" : "book-outline"}
+                  size={30}
+                  color={locked ? theme.colors.onPremium : theme.colors.onPlay}
+                />
               </Pressable>
             </View>
 
@@ -512,13 +543,15 @@ export function BookDetailsScreen({ route, navigation }: Props) {
                             isPdf={book.type === "PDF"}
                             bookmarked={progress?.chapterId === chapter.id}
                             progress={progress?.chapterId === chapter.id ? bookmark?.depth : undefined}
-                            onPress={openChapter}
+                            locked={locked}
+                            onPress={checking ? undefined : openChapter}
                           />
                           {chapter.status === "READY" && (chapter.sections?.length ?? 0) > 0 && (
                             <SectionList
                               chapter={chapter}
                               isPdf={book.type === "PDF"}
-                              onPress={(section) => openSection(chapter, section)}
+                              locked={locked}
+                              onPress={checking ? undefined : (section) => openSection(chapter, section)}
                             />
                           )}
                         </View>
@@ -533,7 +566,8 @@ export function BookDetailsScreen({ route, navigation }: Props) {
                       isPdf={book.type === "PDF"}
                       bookmarked={progress?.chapterId === chapter.id}
                       progress={progress?.chapterId === chapter.id ? bookmark?.depth : undefined}
-                      onPress={openChapter}
+                      locked={locked}
+                      onPress={checking ? undefined : openChapter}
                     />
                   ))
                 )}
@@ -610,11 +644,13 @@ function PartHeader({ number, title }: { number: number; title: string }) {
 function SectionList({
   chapter,
   isPdf,
+  locked,
   onPress,
 }: {
   chapter: BookChapterSummary;
   isPdf: boolean;
-  onPress: (section: BookSectionSummary) => void;
+  locked: boolean;
+  onPress?: (section: BookSectionSummary) => void;
 }) {
   const { t } = useLanguage();
   return (
@@ -628,9 +664,10 @@ function SectionList({
         return (
           <Pressable
             key={section.id}
-            onPress={() => onPress(section)}
+            onPress={onPress ? () => onPress(section) : undefined}
+            disabled={!onPress}
             accessibilityRole="button"
-            accessibilityLabel={label}
+            accessibilityLabel={locked ? `${label}, ${t.books.premiumOnly}` : label}
             style={({ pressed }) => [styles.sectionRow, pressed && styles.pressedStill]}
           >
             <ThemedText variant="caption" tabular color={theme.colors.textFaint} style={styles.sectionNumber}>
@@ -644,6 +681,7 @@ function SectionList({
                 {range}
               </ThemedText>
             )}
+            {locked && <Ionicons name="lock-closed-outline" size={14} color={theme.colors.premium} accessible={false} />}
           </Pressable>
         );
       })}
@@ -720,6 +758,7 @@ const styles = StyleSheet.create({
     // 44pt under the art's edge, as on the board; the hero already holds FAB_DROP of it.
     paddingTop: 44 - FAB_DROP,
   },
+  premiumFab: { backgroundColor: theme.colors.premium },
   positionLabel: { flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 1 },
   positionTrack: { marginTop: 10, width: "auto" },
   positionLine: { marginTop: theme.spacing.sm },

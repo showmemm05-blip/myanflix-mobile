@@ -29,6 +29,7 @@ import Animated, {
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
+  withSequence,
   withSpring,
   withTiming,
 } from "react-native-reanimated";
@@ -579,6 +580,17 @@ function TabItem({
   const fit = labelRoom > 0 && naturalWidth > labelRoom ? (labelRoom / naturalWidth) * FIT_SAFETY : 1;
   const fittedStyle = fit < 1 ? { fontSize: LABEL_FONT_SIZE * fit } : undefined;
   const ink = focused ? INK_CHOSEN : INK;
+  const wasFocused = useRef(focused);
+  const iconPulse = useSharedValue(1);
+  const iconStyle = useAnimatedStyle(() => ({ transform: [{ scale: iconPulse.value }] }));
+
+  useEffect(() => {
+    const justSelected = focused && !wasFocused.current;
+    wasFocused.current = focused;
+    iconPulse.value = justSelected && !reduceMotion
+      ? withSequence(withTiming(1.1, { duration: 115 }), withTiming(1, { duration: 165 }))
+      : 1;
+  }, [focused, reduceMotion, iconPulse]);
 
   return (
     <Pressable
@@ -610,9 +622,9 @@ function TabItem({
         </ThemedText>
       </View>
 
-      <View style={styles.icon}>
+      <Animated.View style={[styles.icon, iconStyle]}>
         <Ionicons name={focused ? icons.active : icons.inactive} size={ICON_SIZE} color={ink} />
-      </View>
+      </Animated.View>
       {/* The Pressable already speaks the name; this copy is visual only.
           `adjustsFontSizeToFit` stays only as a backstop for the last
           fraction of a point; the fitted size above does the real work. */}

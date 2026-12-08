@@ -1,5 +1,5 @@
 import { useCallback, type ReactElement } from "react";
-import { type ListRenderItemInfo } from "react-native";
+import type { FlatListProps, ListRenderItemInfo } from "react-native";
 import Animated from "react-native-reanimated";
 import { useHubListScroll, useHubRefreshControl } from "@/components/hub/HubAllGrid";
 import type { HubScroll } from "@/components/hub/useHubScroll";
@@ -22,6 +22,8 @@ interface Props<T> {
   onRefresh?: () => void;
   /** A refresh the user pulled for is in flight — never a background refetch. */
   refreshing?: boolean;
+  viewabilityConfig?: FlatListProps<T>["viewabilityConfig"];
+  onViewableItemsChanged?: FlatListProps<T>["onViewableItemsChanged"];
 }
 
 /**
@@ -33,7 +35,7 @@ interface Props<T> {
  * reaches. React Query keeps what came back, so a shelf scrolled away and
  * back is instant.
  */
-export function HubBrowseList<T>({ scroll, header, rows, rowKey, renderRow, onRefresh, refreshing = false }: Props<T>) {
+export function HubBrowseList<T>({ scroll, header, rows, rowKey, renderRow, onRefresh, refreshing = false, viewabilityConfig, onViewableItemsChanged }: Props<T>) {
   const dockClearance = useDockClearance();
   const refreshControl = useHubRefreshControl(onRefresh, refreshing);
   useHubListScroll(scroll, "browse");
@@ -47,6 +49,8 @@ export function HubBrowseList<T>({ scroll, header, rows, rowKey, renderRow, onRe
       keyExtractor={rowKey}
       renderItem={renderItem}
       ListHeaderComponent={header}
+      viewabilityConfig={viewabilityConfig}
+      onViewableItemsChanged={onViewableItemsChanged}
       // The hero plus the first few shelves on the first frame; the rest
       // mount (and ask for their titles) as the user scrolls towards them.
       // windowSize 3 = one screen above and one below the visible area, one

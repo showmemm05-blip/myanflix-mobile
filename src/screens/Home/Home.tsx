@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useRef, useState } from "react";
-import { Linking, StyleSheet, View, useWindowDimensions, type LayoutChangeEvent, type ViewInstance } from "react-native";
+import { Linking, StyleSheet, View, useWindowDimensions, type FlatListProps, type LayoutChangeEvent, type ViewInstance } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
@@ -36,14 +36,14 @@ import { homeShowcaseKey, useHomeShowcase } from "@/hooks/useHomeShowcase";
 import { useBooksInfinite } from "@/hooks/useBooks";
 import { LIST_PAGE_SIZE } from "@/hooks/pagination";
 import { useMoviesInfinite } from "@/hooks/useMovies";
-import { useSubscriptionPlans, useSubscriptionStatus } from "@/hooks/useSubscription";
+import { useSubscriptionPlans } from "@/hooks/useSubscription";
 import { useAuthStore } from "@/store/authStore";
 import { useSearchFiltersStore } from "@/store/searchFiltersStore";
 import { useLanguage } from "@/localization/LanguageProvider";
 import { formatKyat } from "@/utils/currency";
 import { theme, withAlpha } from "@/theme";
 import type { HomePromoArtPreset, ShowcasePromo, ShowcaseTitle } from "@/types/home";
-import type { HomeStackParamList, MainTabParamList, RootStackParamList } from "@/navigation/types";
+import type { HomeStackParamList, MainTabParamList, MovieArtworkOrigin, RootStackParamList } from "@/navigation/types";
 
 type Props = CompositeScreenProps<
   NativeStackScreenProps<HomeStackParamList, "Home">,
@@ -51,6 +51,7 @@ type Props = CompositeScreenProps<
 >;
 
 const HOME_ROWS = ["lottery", "coming"] as const;
+const HOME_VIEWABILITY = { itemVisiblePercentThreshold: 40 };
 type HomeRowKind = (typeof HOME_ROWS)[number];
 const NEWEST_BOOKS_QUERY = { limit: LIST_PAGE_SIZE } as const;
 
@@ -96,9 +97,7 @@ export function HomeScreen({ navigation }: Props) {
   const queryClient = useQueryClient();
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
   const setMovieFilters = useSearchFiltersStore((state) => state.setMovieFilters);
-  const { data: subscription, refetch: refetchSubscription } = useSubscriptionStatus({ enabled: isAuthenticated });
-  const showBooks = isAuthenticated && subscription?.isActive === true &&
-    (!subscription.expiresAt || Date.parse(subscription.expiresAt) > Date.now());
+  const showBooks = isAuthenticated;
   const booksQuery = useBooksInfinite(NEWEST_BOOKS_QUERY, { ...BROWSE_OPTIONS, enabled: showBooks });
   const { refetch: refetchBooks } = booksQuery;
 
@@ -116,7 +115,10 @@ export function HomeScreen({ navigation }: Props) {
 
   /* ---- navigation ---- */
   const openMovie = useCallback(
-    (movie: { id: string }) => navigation.navigate("MovieDetails", { movieId: movie.id }),
+    (movie: { id: string }, artworkOrigin?: MovieArtworkOrigin) => {
+      if (!navigation.isFocused()) return;
+      navigation.navigate("MovieDetails", artworkOrigin ? { movieId: movie.id, artworkOrigin } : { movieId: movie.id });
+    },
     [navigation],
   );
   const openSeries = useCallback(
@@ -288,8 +290,7 @@ export function HomeScreen({ navigation }: Props) {
       title: movie.title,
       imageUrl: movie.coverUrl ?? movie.posterUrl,
       art: <HomeArtwork scene="cinema" />,
-      animateArt: true,
-      onOpen: () => openMovie(movie),
+      onOpenMovie: (origin) => openMovie(movie, origin),
     })),
     [newestMovies, openMovie],
   );
@@ -333,16 +334,21 @@ export function HomeScreen({ navigation }: Props) {
   const measureMoviesTop = useCallback(({ nativeEvent: { layout } }: LayoutChangeEvent) => setMoviesTop(layout.y), []);
   const measureBooksTop = useCallback(({ nativeEvent: { layout } }: LayoutChangeEvent) => setBooksTop(layout.y), []);
 
+  const [lotteryVisible, setLotteryVisible] = useState(false);
+  const onViewableItemsChanged = useCallback<NonNullable<FlatListProps<HomeRowKind>["onViewableItemsChanged"]>>(({ viewableItems }) => {
+    setLotteryVisible(viewableItems.some(({ item }) => item === "lottery"));
+  }, []);
+
   const renderRow = useCallback((kind: HomeRowKind) => {
     if (kind === "lottery") {
       return (
         <View style={styles.lotterySection}>
-          <LotteryHomeBanner onOpen={openLottery} frameWidth={featureFrame.width} frameHeight={featureFrame.height} />
+          <LotteryHomeBanner visible={isFocused && lotteryVisible} onOpen={openLottery} frameWidth={featureFrame.width} frameHeight={featureFrame.height} />
         </View>
       );
     }
     return <ComingSoonStrip promos={showcase?.comingSoon ?? []} settings={showcase?.settings ?? null} onPromo={runPromo} />;
-  }, [openLottery, featureFrame.width, featureFrame.height, showcase?.comingSoon, showcase?.settings, runPromo]);
+  }, [openLottery, isFocused, lotteryVisible, featureFrame.width, featureFrame.height, showcase?.comingSoon, showcase?.settings, runPromo]);
 
   const [pulling, setPulling] = useState(false);
   const refresh = useCallback(() => {
@@ -350,10 +356,9 @@ export function HomeScreen({ navigation }: Props) {
     void Promise.allSettled([
       queryClient.invalidateQueries({ queryKey: ["movies"] }),
       queryClient.invalidateQueries({ queryKey: homeShowcaseKey(isAuthenticated) }),
-      ...(isAuthenticated ? [refetchSubscription()] : []),
       ...(showBooks ? [refetchBooks()] : []),
     ]).finally(() => setPulling(false));
-  }, [queryClient, isAuthenticated, showBooks, refetchSubscription, refetchBooks]);
+  }, [queryClient, isAuthenticated, showBooks, refetchBooks]);
 
   const heroEmpty = {
     title: t.hub.emptyMoviesTitle,
@@ -451,6 +456,8 @@ export function HomeScreen({ navigation }: Props) {
             rows={HOME_ROWS}
             rowKey={rowKey}
             renderRow={renderRow}
+            viewabilityConfig={HOME_VIEWABILITY}
+            onViewableItemsChanged={onViewableItemsChanged}
             onRefresh={refresh}
             refreshing={pulling}
           />

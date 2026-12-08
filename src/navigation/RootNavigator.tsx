@@ -1,3 +1,8 @@
+import { AppState } from "react-native";
+import * as Network from "expo-network";
+import { OfflineLibrary, OfflineMovie } from "@/downloads/DownloadScreens";
+import { library, networkChanged, runQueue, rememberExpiry, syncRemovals } from "@/downloads/downloads";
+import { useSubscriptionStatus } from "@/hooks/useSubscription";
 import { useEffect } from "react";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { AuthNavigator } from "@/navigation/AuthNavigator";
@@ -24,6 +29,18 @@ export function RootNavigator() {
   const userId = useAuthStore((s) => s.user?.id ?? null);
   const sessionUnreachable = useAuthStore((s) => s.sessionUnreachable);
   useRealtimeWallet();
+  const subscription = useSubscriptionStatus({enabled:!!userId});
+  useEffect(() => {
+    if (userId && subscription.data) void rememberExpiry(userId,subscription.data.expiresAt).catch(()=>{});
+  }, [userId, subscription.data]);
+  useEffect(() => {
+    const wake = () => { void syncRemovals().catch(()=>{}); void runQueue(); };
+    wake();
+    const hydrated = library.persist.onFinishHydration(wake);
+    const connection = Network.addNetworkStateListener(networkChanged);
+    const foreground = AppState.addEventListener("change", state => { if (state === "active") wake(); });
+    return () => { hydrated(); connection.remove(); foreground.remove(); };
+  },[userId]);
 
   /**
    * Reader prefs hydrate HERE, not in BookReader, because the reader stopped
@@ -97,6 +114,10 @@ export function RootNavigator() {
       ) : (
         <Stack.Screen name="Auth" component={AuthNavigator} />
       )}
+      {(isAuthenticated || sessionUnreachable) && <Stack.Group>
+        <Stack.Screen name="OfflineLibrary" component={OfflineLibrary} />
+        <Stack.Screen name="OfflineMovie" component={OfflineMovie} />
+      </Stack.Group>}
     </Stack.Navigator>
   );
 }

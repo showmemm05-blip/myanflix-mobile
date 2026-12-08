@@ -6,7 +6,7 @@ import { CategoryDetailScreen } from "@/screens/Categories/CategoryDetail";
 import { BrowseScreen } from "@/screens/Browse/Browse";
 import { ActorDetailsScreen } from "@/screens/Actors/ActorDetails";
 import { SubscribeScreen } from "@/screens/Subscribe/Subscribe";
-import { modalScreenOptions, stackScreenOptions, titleScreenOptions } from "@/navigation/options";
+import { modalScreenOptions, movieScreenOptions, stackScreenOptions, titleScreenOptions } from "@/navigation/options";
 import type { HomeStackParamList } from "@/navigation/types";
 
 const Stack = createNativeStackNavigator<HomeStackParamList>();
@@ -30,7 +30,7 @@ export function HomeStackNavigator() {
           ParamList generic is invariant, so a helper typed for the shared
           param list will not accept a stack typed for a wider one.)
           KEEP THE THREE COPIES IN SYNC. */}
-      <Stack.Screen name="MovieDetails" component={MovieDetailsScreen} options={titleScreenOptions} />
+      <Stack.Screen name="MovieDetails" component={MovieDetailsScreen} options={movieScreenOptions} />
       <Stack.Screen name="SeriesDetails" component={SeriesDetailsScreen} options={titleScreenOptions} />
       <Stack.Screen name="CategoryDetail" component={CategoryDetailScreen} />
       <Stack.Screen name="Browse" component={BrowseScreen} />

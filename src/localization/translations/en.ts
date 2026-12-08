@@ -1,4 +1,26 @@
 export const en = {
+  downloads: {
+    "library": "Downloads",
+    "wifi": "Wi-Fi only",
+    "slots": "{used} of {limit} account slots used",
+    "download": "Download",
+    "upgrade": "Download with Premium",
+    "preparing": "Preparing download…",
+    "queued": "Queued · waiting for transfer",
+    "ready": "Ready to watch",
+    "failed": "Download interrupted",
+    "removing": "Removing",
+    "paused": "Paused",
+    "pause": "Pause",
+    "remove": "Remove download",
+    "estimate": "Estimated size",
+    "empty": "Download a movie or episode to watch it here offline.",
+    "unavailable": "No download available",
+    "expired": "Reconnect with an active Premium subscription to play this download.",
+    "space": "Free up storage and try again.",
+    "limit": "Your account has reached its download limit. Remove a saved download to continue.",
+    "failedHint": "Check your connection and retry."
+},
   common: {
     appName: "MyanFlix",
     cancel: "Cancel",
@@ -430,6 +452,11 @@ export const en = {
   },
   books: {
     title: "Books",
+    premiumOnly: "Included with Premium",
+    premiumBody: "Get Premium to read this book.",
+    getPremium: "Get Premium",
+    checkingPremium: "Checking Premium access…",
+    premiumStatusError: "Couldn't check your Premium access.",
     searchPlaceholder: "Search books or authors…",
     loadError: "Couldn't load books",
     emptySearchTitle: "No books match that",

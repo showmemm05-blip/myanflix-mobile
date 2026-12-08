@@ -117,7 +117,7 @@ export function ProfileOverviewScreen({ navigation }: Props) {
    */
   const openFavorites = () => navigation.navigate("Favorites");
   const openHistory = () => navigation.navigate("WatchHistory");
-  const openDownloads = () => navigation.navigate("DownloadCachePlaceholder");
+  const openDownloads = () => navigation.navigate("OfflineLibrary");
   const openTitle = (item: FavoriteTitle) => {
     if (item.kind === "movie") navigation.navigate("MovieDetails", { movieId: item.id });
     else navigation.navigate("SeriesDetails", { seriesId: item.id });

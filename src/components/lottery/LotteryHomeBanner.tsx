@@ -1,6 +1,7 @@
-import { memo } from "react";
+import { memo, useEffect, useRef } from "react";
 import { StyleSheet, View } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
+import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from "react-native-reanimated";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { HomeArtwork } from "@/components/home/HomeArtwork";
 import { HomeCardFrame } from "@/components/home/HomeCardFrame";
@@ -10,6 +11,7 @@ import { useLanguage } from "@/localization/LanguageProvider";
 import { LT } from "@/lottery/theme/tokens";
 import { theme, withAlpha } from "@/theme";
 
+const SHEEN = ["#FFF9E900", "#FFF9E97A", "#FFF9E900"] as const;
 const PAPER_LIGHT = [withAlpha(LT.cream, 0.18), withAlpha(LT.cream, 0)] as const;
 
 /** The Lottery ticket uses the Movies carousel's frame size. */
@@ -17,12 +19,31 @@ export const LotteryHomeBanner = memo(function LotteryHomeBanner({
   frameWidth,
   frameHeight,
   onOpen,
+  visible,
 }: {
   frameWidth: number;
   frameHeight: number;
   onOpen: () => void;
+  visible: boolean;
 }) {
   const { t } = useLanguage();
+  const reduceMotion = useReducedMotion();
+  const played = useRef(false);
+  const sweep = useSharedValue(0);
+  const sheenStyle = useAnimatedStyle(() => {
+    const progress = sweep.value;
+    return {
+      opacity: Math.sin(progress * Math.PI),
+      transform: [{ translateX: (progress * 1.8 - 0.4) * frameWidth }, { skewX: "-20deg" }],
+    };
+  });
+
+  useEffect(() => {
+    if (!visible || played.current || reduceMotion) return;
+    played.current = true;
+    sweep.value = withTiming(1, { duration: 420, easing: Easing.out(Easing.cubic) });
+  }, [visible, reduceMotion, sweep]);
+
   return (
     <HomeCardFrame finish="lottery" style={{ width: frameWidth }}>
       <PressableScale
@@ -34,6 +55,11 @@ export const LotteryHomeBanner = memo(function LotteryHomeBanner({
         <View style={styles.artwork} pointerEvents="none">
           <HomeArtwork scene="lottery" />
           <LinearGradient colors={PAPER_LIGHT} style={StyleSheet.absoluteFill} />
+          {!reduceMotion && (
+            <Animated.View style={[styles.sheen, sheenStyle]}>
+              <LinearGradient colors={SHEEN} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={StyleSheet.absoluteFill} />
+            </Animated.View>
+          )}
         </View>
         <View style={styles.footer}>
           <View style={styles.copy}>
@@ -62,7 +88,8 @@ const styles = StyleSheet.create({
     backgroundColor: LT.cream,
     borderRadius: theme.radius["2xl"],
   },
-  artwork: { flex: 1, minHeight: 92 },
+  artwork: { flex: 1, minHeight: 92, overflow: "hidden" },
+  sheen: { position: "absolute", top: 0, bottom: 0, width: "36%" },
   footer: {
     flexDirection: "row",
     alignItems: "center",

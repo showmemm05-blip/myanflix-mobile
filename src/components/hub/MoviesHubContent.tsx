@@ -18,6 +18,7 @@ import {
   sortChoiceLabel,
   type MovieFilters,
 } from "@/components/search/filters";
+import type { MovieArtworkOrigin } from "@/navigation/types";
 import { HubHero, type HubHeroSlide } from "@/components/hub/HubHero";
 import { HubRow, type HubRowItem, type HubRowVariant } from "@/components/hub/HubRow";
 import { HubAllGrid } from "@/components/hub/HubAllGrid";
@@ -172,7 +173,10 @@ export const MoviesHubContent = memo(function MoviesHubContent({ active, scroll,
 
   /* ---- navigation ---- */
   const openMovie = useCallback(
-    (movie: Pick<Movie, "id">) => navigation.navigate("MovieDetails", { movieId: movie.id }),
+    (movie: Pick<Movie, "id">, artworkOrigin?: MovieArtworkOrigin) => {
+      if (!navigation.isFocused()) return;
+      navigation.navigate("MovieDetails", artworkOrigin ? { movieId: movie.id, artworkOrigin } : { movieId: movie.id });
+    },
     [navigation],
   );
   const playMovie = useCallback(
@@ -213,6 +217,7 @@ export const MoviesHubContent = memo(function MoviesHubContent({ active, scroll,
         const canWatch = !accessPending && hasAccess(movieAccessType(movie), isSubscribed);
         const locked = !accessPending && !canWatch;
         const action = locked ? t.series.subscribeToWatch : t.player.play;
+        const openDetails = () => openMovie(movie);
         return {
           key: movie.id,
           title: movie.title,
@@ -224,10 +229,11 @@ export const MoviesHubContent = memo(function MoviesHubContent({ active, scroll,
           rating: movie.rating > 0 ? movie.rating : null,
           meta: [yearOf(movie), formatDuration(movie.duration), movie.genre || null],
           blurb: localizedDescription(movie, language) || null,
+          onOpenMovie: (origin) => openMovie(movie, origin),
           primary: {
             kind: locked ? "subscribe" : "play",
             label: action,
-            onPress: canWatch ? () => playMovie(movie) : locked ? openSubscribe : () => openMovie(movie),
+            onPress: canWatch ? () => playMovie(movie) : locked ? openSubscribe : openDetails,
             accessibilityLabel: t.hub.actionTitleA11y.replace("{action}", action).replace("{title}", movie.title),
           },
           secondary: {
@@ -237,7 +243,7 @@ export const MoviesHubContent = memo(function MoviesHubContent({ active, scroll,
           },
           info: {
             icon: "information-circle-outline",
-            onPress: () => openMovie(movie),
+            onPress: openDetails,
             accessibilityLabel: t.hub.moreAbout.replace("{title}", movie.title),
           },
         };

@@ -13,7 +13,7 @@ import { ActorDetailsScreen } from "@/screens/Actors/ActorDetails";
 import { AuthorsListScreen } from "@/screens/Authors/AuthorsList";
 import { AuthorDetailsScreen } from "@/screens/Authors/AuthorDetails";
 import { SubscribeScreen } from "@/screens/Subscribe/Subscribe";
-import { modalScreenOptions, stackScreenOptions, titleScreenOptions } from "@/navigation/options";
+import { modalScreenOptions, movieScreenOptions, stackScreenOptions, titleScreenOptions } from "@/navigation/options";
 import type { SearchStackParamList } from "@/navigation/types";
 
 const Stack = createNativeStackNavigator<SearchStackParamList>();
@@ -55,7 +55,7 @@ export function SearchStackNavigator() {
           tab to show a movie at all, and back popped the HOME stack. Same six
           routes as HomeStackNavigator (which carries the full rationale) and
           ProfileStackNavigator — keep the three copies in sync. */}
-      <Stack.Screen name="MovieDetails" component={MovieDetailsScreen} options={titleScreenOptions} />
+      <Stack.Screen name="MovieDetails" component={MovieDetailsScreen} options={movieScreenOptions} />
       <Stack.Screen name="SeriesDetails" component={SeriesDetailsScreen} options={titleScreenOptions} />
       <Stack.Screen name="CategoryDetail" component={CategoryDetailScreen} />
       <Stack.Screen name="Browse" component={BrowseScreen} />
