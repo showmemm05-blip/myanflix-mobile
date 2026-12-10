@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="myanflix_download_channel">MyanFlix ဒေါင်းလုဒ်များ</string>
+    <string name="myanflix_download_preparing">ဒေါင်းလုဒ်အတွက် ပြင်ဆင်နေသည်…</string>
+    <string name="myanflix_download_progress">ဒေါင်းလုဒ်ဆွဲနေသည် · %1$d%%</string>
+</resources>

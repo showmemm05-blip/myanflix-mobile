@@ -118,6 +118,8 @@ export function ProfileOverviewScreen({ navigation }: Props) {
   const openFavorites = () => navigation.navigate("Favorites");
   const openHistory = () => navigation.navigate("WatchHistory");
   const openDownloads = () => navigation.navigate("OfflineLibrary");
+  const playDownload = (movieId: string) =>
+    navigation.navigate("Player", { movieId, offlineOnly: true });
   const openTitle = (item: FavoriteTitle) => {
     if (item.kind === "movie") navigation.navigate("MovieDetails", { movieId: item.id });
     else navigation.navigate("SeriesDetails", { seriesId: item.id });
@@ -302,6 +304,7 @@ export function ProfileOverviewScreen({ navigation }: Props) {
               onOpenFavorites={openFavorites}
               onOpenHistory={openHistory}
               onOpenDownloads={openDownloads}
+              onPlayDownload={playDownload}
               onOpenTitle={openTitle}
               onOpenMovie={openMovie}
             />

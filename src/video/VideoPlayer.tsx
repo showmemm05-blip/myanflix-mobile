@@ -10,6 +10,7 @@ export interface VideoPlayerHandle {
 
 interface Props {
   playlistUrl: string;
+  contentType?: "hls" | "progressive";
   paused: boolean;
   rate: number;
   volume: number;
@@ -70,6 +71,7 @@ const TIME_UPDATE_INTERVAL_SECONDS = 0.25;
 export const VideoPlayer = memo(forwardRef<VideoPlayerHandle, Props>(function VideoPlayer(
   {
     playlistUrl,
+    contentType = "hls",
     paused,
     rate,
     volume,
@@ -97,7 +99,7 @@ export const VideoPlayer = memo(forwardRef<VideoPlayerHandle, Props>(function Vi
   const onProgressRef = useRef(onProgress);
   onProgressRef.current = onProgress;
 
-  const player = useVideoPlayer({ uri: playlistUrl, contentType: "hls" }, (p) => {
+  const player = useVideoPlayer({ uri: playlistUrl, contentType }, (p) => {
     p.timeUpdateEventInterval = TIME_UPDATE_INTERVAL_SECONDS;
   });
 

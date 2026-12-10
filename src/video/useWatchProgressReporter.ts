@@ -17,7 +17,7 @@ interface ProgressReport {
   lastPosition: number;
 }
 
-export function useWatchProgressReporter(movieId: string, durationSeconds: number) {
+export function useWatchProgressReporter(movieId: string, durationSeconds: number, enabled = true) {
   const { mutate } = useReportWatchProgress();
   const positionRef = useRef(0);
   const isReportingRef = useRef(false);
@@ -55,11 +55,11 @@ export function useWatchProgressReporter(movieId: string, durationSeconds: numbe
 
   const report = useCallback(
     (lastPosition: number) => {
-      if (durationSeconds <= 0) return;
+      if (!enabled || durationSeconds <= 0) return;
       const progress = Math.min(100, (lastPosition / durationSeconds) * 100);
       send({ movieId, progress, lastPosition });
     },
-    [movieId, durationSeconds, send],
+    [movieId, durationSeconds, enabled, send],
   );
 
   // Always call the latest `report` closure, even from a cleanup function

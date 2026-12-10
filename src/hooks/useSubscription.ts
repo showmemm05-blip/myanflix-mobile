@@ -17,8 +17,9 @@ export function useSubscriptionPlans(options: { enabled?: boolean } = {}) {
 }
 
 export function useSubscriptionStatus(options: { enabled?: boolean } = {}) {
+  const userId = useAuthStore((state) => state.user?.id);
   return useQuery({
-    queryKey: ["subscription", "me"],
+    queryKey: ["subscription", "me", userId],
     queryFn: ({ signal }) => subscriptionsService.getStatus({ signal }),
     // Same option shape as useMovies/useBooksList. The Media tab asks from a
     // root screen a GUEST can see, and this endpoint 401s a guest — which

@@ -124,7 +124,6 @@ export type ProfileStackParamList = MediaDetailParamList & {
   ProfileOverview: undefined;
   WatchHistory: undefined;
   Favorites: undefined;
-  DownloadCachePlaceholder: undefined;
 };
 
 export type WalletStackParamList = {
@@ -154,9 +153,8 @@ export type RootStackParamList = {
   /** In place of Auth when a saved session could not be checked (offline) — see RootNavigator. */
   SessionOffline: undefined;
   OfflineLibrary: { movieId: string; title: string; duration: number } | undefined;
-  OfflineMovie: {movieId:string};
   Main: NavigatorScreenParams<MainTabParamList>;
-  Player: { movieId: string };
+  Player: { movieId: string; offlineOnly?: boolean };
   /**
    * Full-screen reading surface, registered like Player (fullScreenModal,
    * headerShown false). `editionId`/`chapterId`/`sectionId`/`pageNumber` are optional

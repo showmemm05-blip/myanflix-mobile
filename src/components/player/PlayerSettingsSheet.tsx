@@ -11,10 +11,10 @@ import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { MenuRow, MENU_ROW_HEIGHT, MENU_ROW_HEIGHT_COMPACT } from "@/components/player/MenuRow";
 import { SidePanel } from "@/components/player/SidePanel";
 import { useLanguage } from "@/localization/LanguageProvider";
-import { isSameSubtitleTrack, subtitleTrackLabel } from "@/video/subtitleTracks";
+import { isSameSubtitleTrack, subtitleTrackLabel, type SubtitleLike } from "@/video/subtitleTracks";
 import { usePlayerPrefsStore, type SubtitleSize } from "@/store/playerPrefsStore";
 import { theme } from "@/theme";
-import type { StreamQuality, StreamSubtitle } from "@/types/video";
+import type { StreamQuality } from "@/types/video";
 
 export type SettingsTab = "speed" | "quality" | "subtitles";
 
@@ -48,10 +48,10 @@ interface Props {
   onUpgradeQuality: () => void;
 
   /** The title's own subtitles from the stream response. Empty hides the tab. */
-  tracks: StreamSubtitle[];
+  tracks: SubtitleLike[];
   /** The subtitle currently displayed — `null` is the "Off" row. */
-  subtitleValue: StreamSubtitle | null;
-  onSelectSubtitle: (track: StreamSubtitle | null) => void;
+  subtitleValue: SubtitleLike | null;
+  onSelectSubtitle: (track: SubtitleLike | null) => void;
 }
 
 /**
@@ -117,7 +117,7 @@ export function PlayerSettingsSheet({
     onSelectQuality(label);
     onClose();
   };
-  const chooseSubtitle = (track: StreamSubtitle | null) => {
+  const chooseSubtitle = (track: SubtitleLike | null) => {
     onSelectSubtitle(track);
     onClose();
   };

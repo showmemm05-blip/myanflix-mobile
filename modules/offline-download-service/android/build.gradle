@@ -1,0 +1,11 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = "com.myanflix.downloads"
+version = "1.0.0"
+
+android {
+  namespace "com.myanflix.downloads"
+}

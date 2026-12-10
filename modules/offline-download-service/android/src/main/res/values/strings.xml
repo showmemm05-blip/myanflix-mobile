@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="myanflix_download_channel">MyanFlix downloads</string>
+    <string name="myanflix_download_preparing">Preparing download…</string>
+    <string name="myanflix_download_progress">Downloading · %1$d%%</string>
+</resources>

@@ -1,5 +1,5 @@
-import type { ReactNode } from "react";
-import { Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { useSyncExternalStore, type ReactNode } from "react";
+import { Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from "react-native";
 // Deep import, not the "@expo/vector-icons" root: that barrel statically
 // require()s all 15 icon sets, bundling 19 TTFs (4 MB). Don't "tidy" it back.
 import Ionicons from "@expo/vector-icons/Ionicons";
@@ -11,7 +11,10 @@ import { CollectionBanner } from "@/components/library/LibraryCards";
 import { PosterThumb } from "@/components/library/PosterThumb";
 import { historyA11yLabel, historyStatusLine, isWatched, percentOf } from "@/components/library/historyFormat";
 import type { FavoriteTitle } from "@/components/library/favoriteTitles";
+import { library, type SavedMovie } from "@/downloads/downloads";
+import { useMovie } from "@/hooks/useMovies";
 import { useLanguage } from "@/localization/LanguageProvider";
+import { useAuthStore } from "@/store/authStore";
 import { theme, withAlpha } from "@/theme";
 import type { WatchHistoryEntry } from "@/types/video";
 
@@ -20,6 +23,7 @@ export const LIBRARY_ROW_LIMIT = 10;
 /** A row's poster: 104pt wide, 2:3. */
 const POSTER_WIDTH = 104;
 const POSTER_GAP = 12;
+const DOWNLOAD_PREVIEW_LIMIT = 3;
 /** Skeleton posters while a row loads — enough to run off a 430pt phone. */
 const SKELETON_COUNT = 4;
 
@@ -51,7 +55,7 @@ export interface HistoryRowData {
  *    ten — named "My List" as the owner asked, the same word as the "My List"
  *    button on the Media hero; "See all" opens the Favorites page;
  *  - Watch History: the latest titles played, each with its progress line;
- *  - Downloads & Cache: the same "coming soon" banner the Library page had.
+ *  - Downloads: opens the offline library.
  * Every row keeps its "See all" in every state, so the full pages are always
  * one tap away — empty, loading or failed.
  */
@@ -61,6 +65,7 @@ export function ProfileLibrary({
   onOpenFavorites,
   onOpenHistory,
   onOpenDownloads,
+  onPlayDownload,
   onOpenTitle,
   onOpenMovie,
 }: {
@@ -69,6 +74,7 @@ export function ProfileLibrary({
   onOpenFavorites: () => void;
   onOpenHistory: () => void;
   onOpenDownloads: () => void;
+  onPlayDownload: (movieId: string) => void;
   onOpenTitle: (item: FavoriteTitle) => void;
   onOpenMovie: (movieId: string) => void;
 }) {
@@ -166,25 +172,94 @@ export function ProfileLibrary({
         {historyBody}
       </View>
 
-      {/* Unchanged from the Library page: still the placeholder (owner,
-          2026-10-02) — there is no downloads feature yet. */}
-      <View style={styles.downloads}>
-        <CollectionBanner
-          icon="download-outline"
-          iconColor={theme.colors.textMuted}
-          title={t.settings.downloads}
-          titleColor={theme.colors.textBody}
-          meta={t.settings.downloadsComingSoon}
-          trailing={
-            <View style={styles.offlineDisc}>
-              <Ionicons name="cloud-offline-outline" size={26} color={theme.colors.textFaint} />
-            </View>
-          }
-          onPress={onOpenDownloads}
-          accessibilityLabel={`${t.settings.downloads}, ${t.settings.downloadsComingSoon}`}
-        />
-      </View>
+      <DownloadsPreview onOpen={onOpenDownloads} onPlay={onPlayDownload} />
     </View>
+  );
+}
+
+function DownloadsPreview({
+  onOpen,
+  onPlay,
+}: {
+  onOpen: () => void;
+  onPlay: (movieId: string) => void;
+}) {
+  const { t } = useLanguage();
+  const { width } = useWindowDimensions();
+  const userId = useAuthStore((state) => state.user?.id);
+  const items = library((state) => state.items);
+  const hydrated = useSyncExternalStore(
+    library.persist.onFinishHydration,
+    library.persist.hasHydrated,
+  );
+  const completed = items.filter((item) => item.userId === userId && item.state === "ready");
+  const preview = completed.slice(-DOWNLOAD_PREVIEW_LIMIT).reverse();
+  const availableWidth = width - 2 * theme.layout.screenPadding - (DOWNLOAD_PREVIEW_LIMIT - 1) * POSTER_GAP;
+  const posterWidth = Math.max(1, Math.min(POSTER_WIDTH, Math.floor(availableWidth / DOWNLOAD_PREVIEW_LIMIT)));
+  const detail = completed.length
+    ? t.downloads.downloadedCount.replace("{count}", String(completed.length))
+    : t.downloads.noDownloadsYet;
+
+  return (
+    <View style={styles.downloads}>
+      <CollectionBanner
+        icon="download-outline"
+        iconColor={theme.colors.textMuted}
+        title={t.downloads.library}
+        titleColor={theme.colors.textBody}
+        meta={detail}
+        metaLoading={!hydrated}
+        trailing={
+          <View style={styles.offlineDisc}>
+            <Ionicons name="cloud-offline-outline" size={26} color={theme.colors.textFaint} />
+          </View>
+        }
+        onPress={onOpen}
+        accessibilityLabel={hydrated ? `${t.downloads.library}, ${detail}` : t.downloads.library}
+      />
+      {hydrated && preview.length > 0 && (
+        <View style={styles.downloadPreview}>
+          {preview.map((item) => (
+            <DownloadedPoster
+              key={item.movieId}
+              item={item}
+              width={posterWidth}
+              onPlay={onPlay}
+            />
+          ))}
+        </View>
+      )}
+    </View>
+  );
+}
+
+function DownloadedPoster({
+  item,
+  width,
+  onPlay,
+}: {
+  item: SavedMovie;
+  width: number;
+  onPlay: (movieId: string) => void;
+}) {
+  const { t } = useLanguage();
+  const movie = useMovie(item.posterUrl ? undefined : item.movieId).data;
+  return (
+    <PressableScale
+      onPress={() => onPlay(item.movieId)}
+      accessibilityRole="button"
+      accessibilityLabel={`${t.player.play} ${item.title}, ${t.downloads.downloaded}`}
+      style={{ width }}
+    >
+      <PosterThumb uri={item.posterUrl || movie?.posterUrl || movie?.coverUrl} width={width}>
+        <View style={styles.offlinePlay}>
+          <Ionicons name="play" size={14} color={theme.colors.text} />
+        </View>
+      </PosterThumb>
+      <ThemedText variant="caption" weight="bold" numberOfLines={2} style={styles.itemTitle}>
+        {item.title}
+      </ThemedText>
+    </PressableScale>
   );
 }
 
@@ -319,6 +394,18 @@ const styles = StyleSheet.create({
   noticeMain: { flexDirection: "row", alignItems: "center", gap: 12, flexGrow: 1, flexShrink: 1, flexBasis: 160 },
   noticeText: { flex: 1, minWidth: 0 },
   downloads: { marginTop: 20, paddingHorizontal: theme.layout.screenPadding },
+  downloadPreview: { flexDirection: "row", gap: POSTER_GAP, marginTop: theme.spacing.md },
+  offlinePlay: {
+    position: "absolute",
+    right: 6,
+    bottom: 6,
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: withAlpha(theme.colors.background, 0.84),
+  },
   offlineDisc: {
     width: 56,
     height: 56,

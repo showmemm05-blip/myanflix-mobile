@@ -1,4 +1,5 @@
 import { prioritizePlayer } from "@/downloads/downloads";
+import { useDownloadedSource } from "@/downloads/useDownloadedSource";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AppState, BackHandler, StatusBar, Pressable, Share, View, StyleSheet } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -40,6 +41,7 @@ import { useLanguage } from "@/localization/LanguageProvider";
 import { usePlayerPrefsStore } from "@/store/playerPrefsStore";
 import {
   findSubtitleTrackByLanguage,
+  type SubtitleLike,
   isSameSubtitleTrackList,
   subtitleTrackKey,
   subtitleTrackTag,
@@ -73,7 +75,7 @@ import { hasAccess, movieAccessType } from "@/utils/access";
 import { theme } from "@/theme";
 import type { RootStackParamList } from "@/navigation/types";
 import type { Movie } from "@/types/movie";
-import type { StreamQuality, StreamSubtitle } from "@/types/video";
+import type { StreamQuality } from "@/types/video";
 import type { AdPlaybackEvent, CornerAd as CornerAdPlan, VideoAd } from "@/types/ads";
 
 type VideoProgress = { currentTime: number; bufferedSeconds: number };
@@ -151,8 +153,7 @@ function sameSeconds(a: readonly number[], b: readonly number[]): boolean {
 }
 
 export function PlayerScreen({ route, navigation }: Props) {
-  useEffect(()=>{prioritizePlayer(true);return ()=>prioritizePlayer(false);},[]);
-  const routeMovieId = route.params.movieId;
+  const { movieId: routeMovieId, offlineOnly = false } = route.params;
   const { t } = useLanguage();
   useKeepAwake();
 
@@ -175,9 +176,18 @@ export function PlayerScreen({ route, navigation }: Props) {
   const movieIdRef = useRef(movieId);
   movieIdRef.current = movieId;
 
-  const movieQuery = useMovie(movieId);
-  const streamQuery = useStreamInfo(movieId);
-  const subscriptionQuery = useSubscriptionStatus();
+  const download = useDownloadedSource(movieId);
+  const localUri = download.uri;
+  const canStream = !offlineOnly && !localUri && !download.checking;
+  useEffect(() => {
+    if (!canStream) return;
+    prioritizePlayer(true);
+    return () => prioritizePlayer(false);
+  }, [canStream]);
+
+  const movieQuery = useMovie(offlineOnly ? undefined : movieId);
+  const streamQuery = useStreamInfo(canStream ? movieId : undefined);
+  const subscriptionQuery = useSubscriptionStatus({ enabled: canStream });
   const subscription = subscriptionQuery.data;
   const isSubscribed = !!subscription?.isActive &&
     (!subscription.expiresAt || Date.parse(subscription.expiresAt) > Date.now());
@@ -187,7 +197,7 @@ export function PlayerScreen({ route, navigation }: Props) {
   const playbackTierRef = useRef(playbackTier);
   playbackTierRef.current = playbackTier;
   /** Where this title was left off — applied once per title, see "RESUME" below. */
-  const resumeQuery = useResumePosition(movieId);
+  const resumeQuery = useResumePosition(canStream ? movieId : undefined);
   const preferredSpeed = usePlayerPrefsStore((s) => s.preferredSpeed);
   const setPreferredSpeed = usePlayerPrefsStore((s) => s.setPreferredSpeed);
   const preferredSubtitleLanguage = usePlayerPrefsStore((s) => s.preferredSubtitleLanguage);
@@ -287,7 +297,7 @@ export function PlayerScreen({ route, navigation }: Props) {
   const seekFlashTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const singleTapTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const { updatePosition, reportNow } = useWatchProgressReporter(movieId, duration);
+  const { updatePosition, reportNow } = useWatchProgressReporter(movieId, duration, canStream);
 
   /** Stable, and a no-op for an unchanged size — the bar reports on every layout. */
   const handleControlsClearance = useCallback((clearance: number, fullscreen: boolean) => {
@@ -458,8 +468,14 @@ export function PlayerScreen({ route, navigation }: Props) {
    * suppresses it. Conflating the two is what made a fresh install turn the
    * default track off.
    */
-  const defaultSubtitleLanguage =
-    streamQuery.data?.status === "ready" ? streamQuery.data.defaultSubtitleLanguage : null;
+  const localSubtitles = useMemo(() => subtitleTracks.map((track) => ({
+    ...track,
+    language: track.language?.replace(/^(eng|mya|bur)(?=$|[-_])/i, (language) =>
+      language.toLowerCase() === "eng" ? "en" : "my"),
+  })), [subtitleTracks]);
+  const defaultSubtitleLanguage = localUri
+    ? localSubtitles[0]?.language ?? localSubtitles[0]?.label ?? null
+    : streamQuery.data?.status === "ready" ? streamQuery.data.defaultSubtitleLanguage : null;
   const subtitleLanguage =
     preferredSubtitleLanguage === undefined ? defaultSubtitleLanguage : preferredSubtitleLanguage;
 
@@ -468,17 +484,20 @@ export function PlayerScreen({ route, navigation }: Props) {
     [streamQuery.data],
   );
 
-  const activeSubtitle = useMemo(
+  const remoteSubtitle = useMemo(
     () => findSubtitleTrackByLanguage(streamSubtitles, subtitleLanguage),
     [streamSubtitles, subtitleLanguage],
   );
+  const localSubtitle = localUri ? findSubtitleTrackByLanguage(localSubtitles, subtitleLanguage) : null;
+  const activeSubtitle = localUri ? localSubtitle : remoteSubtitle;
+  const availableSubtitles = localUri ? localSubtitles : streamSubtitles;
 
   /**
    * The captions are drawn by this screen, from the subtitle file itself —
    * expo-video reports no cues at all, and its own renderer cannot be styled
    * or moved clear of the control bar. See SubtitleOverlay.
    */
-  const cuesQuery = useSubtitleCues(activeSubtitle);
+  const cuesQuery = useSubtitleCues(localUri ? null : remoteSubtitle);
   /**
    * The tick moves 4x/s; the caption changes every few seconds. Holding the
    * previous array whenever the visible text is identical lets the memoized
@@ -548,7 +567,7 @@ export function PlayerScreen({ route, navigation }: Props) {
     setSubtitleTracks((current) => (isSameSubtitleTrackList(current, tracks) ? current : tracks));
   }, []);
 
-  const handleSelectSubtitle = (track: StreamSubtitle | null) => {
+  const handleSelectSubtitle = (track: SubtitleLike | null) => {
     setPreferredSubtitleLanguage(track ? subtitleTrackKey(track) : null);
   };
 
@@ -681,10 +700,10 @@ export function PlayerScreen({ route, navigation }: Props) {
    * film's `duration` is still 0 while it plays, which keeps every flush
    * (back, backgrounding) inert — see useWatchProgressReporter.
    */
-  const { preroll: prerollAd, breaks, corner, decided: prerollDecided } = useAdSession(movieId);
+  const { preroll: prerollAd, breaks, corner, decided: prerollDecided } = useAdSession(canStream ? movieId : "");
   const [adPhase, setAdPhase] = useState<{ movieId: string; done: boolean }>({ movieId, done: false });
   const adDone = adPhase.movieId === movieId && adPhase.done;
-  const adStage: AdStage = adDone ? "done" : !prerollDecided ? "deciding" : prerollAd ? "playing" : "done";
+  const adStage: AdStage = localUri || adDone ? "done" : !prerollDecided ? "deciding" : prerollAd ? "playing" : "done";
   // The latch: "done" reached by any route is remembered against the episode.
   // The film autoplays from here whichever route it was, so `isPlaying` is
   // put back to true as well — the toggle above is inert until now, but a
@@ -696,10 +715,10 @@ export function PlayerScreen({ route, navigation }: Props) {
   }, [adStage, adDone, movieId]);
   // The backstop behind the request's own timeout — see AD_DECISION_BACKSTOP_MS.
   useEffect(() => {
-    if (adStage !== "deciding") return;
+    if (!canStream || adStage !== "deciding") return;
     const timer = setTimeout(() => setAdPhase({ movieId, done: true }), AD_DECISION_BACKSTOP_MS);
     return () => clearTimeout(timer);
-  }, [adStage, movieId]);
+  }, [adStage, movieId, canStream]);
   const handleAdFinished = useCallback(() => {
     setAdPhase({ movieId: movieIdRef.current, done: true });
     // The film mounts on this very commit, so its buffering pill is there
@@ -1231,7 +1250,7 @@ export function PlayerScreen({ route, navigation }: Props) {
    * the overlay meanwhile — though on a pinned rendition there is no such cover
    * to be had; see `nativeFallbackTrack`.
    */
-  const activeSubtitleUrl = activeSubtitle?.url ?? null;
+  const activeSubtitleUrl = localUri ? null : remoteSubtitle?.url ?? null;
   useEffect(() => {
     if (!cuesQuery.isError || !activeSubtitleUrl) return;
     if (cueRecoveryUrlRef.current === activeSubtitleUrl) return;
@@ -1296,7 +1315,7 @@ export function PlayerScreen({ route, navigation }: Props) {
    * rail. All of it is the wiring MovieDetails already has, keyed on what is
    * PLAYING rather than on the route, so an in-place swap re-derives it.
    */
-  const isFavorite = useIsInWatchlist(movieId);
+  const isFavorite = useIsInWatchlist(offlineOnly ? undefined : movieId);
   const toggleWatchlist = useToggleWatchlist();
   const { mutate: toggleWatchlistMutate } = toggleWatchlist;
   const handleToggleFavorite = useCallback(() => toggleWatchlistMutate(movieId), [toggleWatchlistMutate, movieId]);
@@ -1600,14 +1619,14 @@ export function PlayerScreen({ route, navigation }: Props) {
    * ad's own player is what is mounted there, and the film's only opens once
    * it has gone.
    */
-  const sourceUrl =
-    !resumeSettled || adStage !== "done"
+  const sourceUrl = localUri ?? (
+    !canStream || !resumeSettled || adStage !== "done"
       ? // Held back until the resume lookup answers and the pre-roll ad is
         // over — see "RESUME" and "PRE-ROLL AD" above. The buffering
         // treatment covers the first wait, exactly as it covers a swap; the
         // ad is its own cover for the second.
         null
-      : (pinnedPlaylistUrl ?? (pinnedSource ? null : (desiredSource?.url ?? null)));
+      : (pinnedPlaylistUrl ?? (pinnedSource ? null : (desiredSource?.url ?? null))));
 
   const adPlaying = adStage === "playing";
   // Not while an ad holds the stage — the pre-roll or a break: each covers
@@ -1716,6 +1735,10 @@ export function PlayerScreen({ route, navigation }: Props) {
         // The video is only mounted while there is a source (see the stage
         // below), so this never fires without one; the check is for the type.
         if (!sourceUrl) return;
+        if (localUri) {
+          setPlaybackError(message ?? t.movie.playbackError);
+          return;
+        }
         // Recorded BEFORE either cure runs, so neither can hand this very
         // link back as the recovery — that is what bounds the two of them
         // when nothing plays at all. See `failedSourcesRef`.
@@ -1741,12 +1764,23 @@ export function PlayerScreen({ route, navigation }: Props) {
    * A genuine failure still gets its gate: the two below run only once the
    * stream query has settled on an answer, so they cannot fire mid-swap.
    */
-  if ((movieQuery.isLoading || streamQuery.isLoading || playbackTier === "loading") && !hasStage) {
+  if (download.checking && !hasStage) return <PlayerLoading />;
+
+  if (offlineOnly && !localUri) {
+    return (
+      <View style={styles.center} accessibilityRole="alert">
+        <ThemedText>{download.expired ? t.downloads.expired : t.downloads.unavailable}</ThemedText>
+        <Button title={t.common.back} variant="secondary" onPress={() => navigation.goBack()} />
+      </View>
+    );
+  }
+
+  if (canStream && (movieQuery.isLoading || streamQuery.isLoading || playbackTier === "loading") && !hasStage) {
     // The shape of the screen about to land, pulsing — never a spinner.
     return <PlayerLoading />;
   }
 
-  if (!streamQuery.isLoading && streamQuery.data?.status === "forbidden") {
+  if (canStream && !streamQuery.isLoading && streamQuery.data?.status === "forbidden") {
     return (
       <View style={styles.gate}>
         <StatusBar hidden={false} />
@@ -1757,7 +1791,7 @@ export function PlayerScreen({ route, navigation }: Props) {
   }
 
   const qualityUnavailable = playbackTier === "free" && !!readyPlaylistUrl && !allowAuto && qualities.length === 0;
-  if (!streamQuery.isLoading && (streamQuery.data?.status !== "ready" || qualityUnavailable)) {
+  if (canStream && !streamQuery.isLoading && (streamQuery.data?.status !== "ready" || qualityUnavailable)) {
     const message = qualityUnavailable
       ? t.player.freeQualityUnavailable
       : streamQuery.isError ? t.common.somethingWentWrong : t.movie.notReady;
@@ -1843,11 +1877,12 @@ export function PlayerScreen({ route, navigation }: Props) {
             // of the previous episode's in-flight seek or subtitle bookkeeping.
             key={movieId}
             playlistUrl={sourceUrl}
+            contentType={localUri ? "progressive" : "hls"}
             paused={!isPlaying}
             rate={preferredSpeed}
             volume={1}
             muted={muted}
-            subtitleTrack={nativeFallbackTrack}
+            subtitleTrack={localUri ? (localSubtitle ? subtitleTracks[localSubtitles.indexOf(localSubtitle)] : null) : nativeFallbackTrack}
             subtitleTracksReady={subtitleTracks.length > 0}
             onSubtitleTracksChange={handleSubtitleTracksChange}
             onProgress={handleVideoProgress}
@@ -1996,7 +2031,7 @@ export function PlayerScreen({ route, navigation }: Props) {
           onOpenEpisodes={seriesId ? () => setEpisodeSheetOpen(true) : undefined}
           // Undefined hides the control outright: a title with no subtitles at
           // all gets no button, rather than a menu whose only row is "Off".
-          onOpenSubtitles={streamSubtitles.length > 0 ? () => setSettingsTab("subtitles") : undefined}
+          onOpenSubtitles={availableSubtitles.length > 0 ? () => setSettingsTab("subtitles") : undefined}
           subtitleTag={activeSubtitle ? subtitleTrackTag(activeSubtitle) : undefined}
           // Same rule as the subtitle control: a title with no ladder to choose
           // from gets no button at all rather than a sheet whose only row is
@@ -2006,7 +2041,7 @@ export function PlayerScreen({ route, navigation }: Props) {
           // have left the adaptive default", exactly as the speed control stays
           // bare at 1x. `activeQuality` rather than the stored label, because a
           // title lacking that rung really is playing Auto.
-          qualityTag={activeQuality?.label}
+          qualityTag={localUri ? download.item?.quality : activeQuality?.label}
           // Series only, hidden on the last episode — see NEXT EPISODE above.
           onNextEpisode={nextEpisode ? handleNextEpisode : undefined}
           nextEpisodeLabel={nextEpisodeLabel}
@@ -2102,7 +2137,7 @@ export function PlayerScreen({ route, navigation }: Props) {
           // What is PLAYING, not what is merely remembered — see `activeQuality`.
           qualityValue={activeQuality?.label ?? null}
           onSelectQuality={handleSelectQuality}
-          tracks={streamSubtitles}
+          tracks={availableSubtitles}
           subtitleValue={activeSubtitle}
           onSelectSubtitle={handleSelectSubtitle}
         />

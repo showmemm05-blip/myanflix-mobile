@@ -1,6 +1,6 @@
 import { AppState } from "react-native";
 import * as Network from "expo-network";
-import { OfflineLibrary, OfflineMovie } from "@/downloads/DownloadScreens";
+import { OfflineLibrary } from "@/downloads/DownloadScreens";
 import { library, networkChanged, runQueue, rememberExpiry, syncRemovals } from "@/downloads/downloads";
 import { useSubscriptionStatus } from "@/hooks/useSubscription";
 import { useEffect } from "react";
@@ -31,7 +31,7 @@ export function RootNavigator() {
   useRealtimeWallet();
   const subscription = useSubscriptionStatus({enabled:!!userId});
   useEffect(() => {
-    if (userId && subscription.data) void rememberExpiry(userId,subscription.data.expiresAt).catch(()=>{});
+    if (userId && subscription.data) void rememberExpiry(userId,subscription.data.isActive ? subscription.data.expiresAt : null).catch(()=>{});
   }, [userId, subscription.data]);
   useEffect(() => {
     const wake = () => { void syncRemovals().catch(()=>{}); void runQueue(); };
@@ -65,25 +65,6 @@ export function RootNavigator() {
       {isAuthenticated ? (
         <>
           <Stack.Screen name="Main" component={MainTabNavigator} />
-          {/*
-           * No entrance animation, deliberately. Picking an episode from a
-           * series page opens this screen, and with the stack's default slide
-           * that read as leaving one page for another instead of simply
-           * starting that episode. The player is a full-bleed black surface
-           * either way, so appearing instantly costs nothing visually and
-           * removes 260ms of waiting from every episode start.
-           *
-           * Picking the NEXT episode while watching no longer comes through
-           * here at all: Player.handleSelectEpisode swaps the episode inside
-           * the mounted screen and only rewrites this route's params, because
-           * the `replace` it used to do tore the whole player down and read as
-           * a page refresh.
-           */}
-          <Stack.Screen
-            name="Player"
-            component={PlayerScreen}
-            options={{ presentation: "fullScreenModal", animation: "none" }}
-          />
           <Stack.Screen name="BookReader" component={BookReaderScreen} options={{ presentation: "fullScreenModal" }} />
           <Stack.Screen name="Notifications" component={NotificationsScreen} />
           {/* Opened from the avatar in the top bars, above the tabs, with the
@@ -116,7 +97,11 @@ export function RootNavigator() {
       )}
       {(isAuthenticated || sessionUnreachable) && <Stack.Group>
         <Stack.Screen name="OfflineLibrary" component={OfflineLibrary} />
-        <Stack.Screen name="OfflineMovie" component={OfflineMovie} />
+        <Stack.Screen
+          name="Player"
+          component={PlayerScreen}
+          options={{ presentation: "fullScreenModal", animation: "none" }}
+        />
       </Stack.Group>}
     </Stack.Navigator>
   );

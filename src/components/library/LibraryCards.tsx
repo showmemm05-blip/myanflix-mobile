@@ -123,7 +123,7 @@ export function CollectionBanner({
   tint?: string;
   fanUris?: (string | null)[];
   fanGhost?: boolean;
-  /** Replaces the fan with a glyph disc (the Downloads placeholder). */
+  /** Replaces the fan artwork with a glyph disc. */
   trailing?: ReactNode;
   onPress: () => void;
   accessibilityLabel: string;

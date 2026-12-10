@@ -2,7 +2,6 @@ import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { ProfileOverviewScreen } from "@/screens/Profile/ProfileOverview";
 import { WatchHistoryScreen } from "@/screens/Library/WatchHistory";
 import { FavoritesScreen } from "@/screens/Library/Favorites";
-import { DownloadCacheSettingsScreen } from "@/screens/Settings/DownloadCacheSettings";
 import { MovieDetailsScreen } from "@/screens/MovieDetails/MovieDetails";
 import { SeriesDetailsScreen } from "@/screens/SeriesDetails/SeriesDetails";
 import { CategoryDetailScreen } from "@/screens/Categories/CategoryDetail";
@@ -18,8 +17,7 @@ const Stack = createNativeStackNavigator<ProfileStackParamList>();
  * The ROOT "Profile" screen's stack (RootNavigator), opened from the avatar in
  * the top bars — Profile is not a tab (owner, 2026-10-07). Its first page is
  * the Profile page, which holds the "Your library" group; the pages that group
- * opens (Favorites, Watch History, the Downloads placeholder — once the
- * Library tab's) stay on this stack, so back from them returns to Profile.
+ * opens on this stack (Favorites and Watch History) return to Profile on Back.
  * Back from Profile itself pops the whole stack and returns to the tabs.
  */
 export function ProfileStackNavigator() {
@@ -30,7 +28,6 @@ export function ProfileStackNavigator() {
       <Stack.Screen name="ProfileOverview" component={ProfileOverviewScreen} />
       <Stack.Screen name="WatchHistory" component={WatchHistoryScreen} />
       <Stack.Screen name="Favorites" component={FavoritesScreen} />
-      <Stack.Screen name="DownloadCachePlaceholder" component={DownloadCacheSettingsScreen} />
       {/* Profile's library rows, Favorites and Watch history push a
           movie/series page onto THIS stack, so back returns to the page the
           user tapped from instead of the Home tab. Same six routes as

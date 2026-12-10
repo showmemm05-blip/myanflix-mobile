@@ -97,19 +97,6 @@ export function PosterStackArt() {
   );
 }
 
-/** Downloads' placeholder art: two stacked screens and a muted cloud-offline disc. */
-export function ScreenStackArt() {
-  return (
-    <View style={styles.screens}>
-      <View style={styles.screenBack} />
-      <View style={styles.screenFront} />
-      <View style={styles.screenDisc}>
-        <Ionicons name="cloud-offline-outline" size={26} color={theme.colors.textMuted} />
-      </View>
-    </View>
-  );
-}
-
 const HALO_DISC = 88;
 const HALO = 10;
 
@@ -170,40 +157,5 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     ...theme.shadow.lg,
-  },
-  screens: { width: 240, height: 150 },
-  screenBack: {
-    position: "absolute",
-    left: 40,
-    top: 0,
-    width: 160,
-    height: 90,
-    borderRadius: 12,
-    borderWidth: 1.5,
-    borderColor: theme.colors.border,
-    backgroundColor: withAlpha(theme.colors.text, 0.03),
-  },
-  screenFront: {
-    position: "absolute",
-    left: 20,
-    top: 22,
-    width: 200,
-    height: 112,
-    borderRadius: 12,
-    borderWidth: 1.5,
-    borderColor: theme.colors.ring,
-    backgroundColor: theme.colors.surface,
-    ...theme.shadow.lg,
-  },
-  screenDisc: {
-    position: "absolute",
-    left: 92,
-    top: 50,
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: theme.colors.tonalSoft,
   },
 });
