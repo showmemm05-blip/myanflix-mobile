@@ -297,7 +297,7 @@ export function PlayerScreen({ route, navigation }: Props) {
   const seekFlashTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const singleTapTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const { updatePosition, reportNow } = useWatchProgressReporter(movieId, duration, canStream);
+  const { updatePosition, reportNow } = useWatchProgressReporter(movieId, duration, canStream, download.item?.userId);
 
   /** Stable, and a no-op for an unchanged size — the bar reports on every layout. */
   const handleControlsClearance = useCallback((clearance: number, fullscreen: boolean) => {

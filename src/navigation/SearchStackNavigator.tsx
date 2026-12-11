@@ -1,6 +1,7 @@
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { MediaHubScreen } from "@/screens/Media/MediaHub";
 import { MediaScreen } from "@/screens/Media/Media";
+import { MovieRecommendationsScreen } from "@/screens/Media/MovieRecommendations";
 import { SearchScreen } from "@/screens/Search/Search";
 import { SearchFiltersScreen } from "@/screens/Search/SearchFilters";
 import { BookDetailsScreen } from "@/screens/Books/BookDetails";
@@ -29,6 +30,7 @@ export function SearchStackNavigator() {
           lanes, the search screen's "See all", all with `initial: false`)
           still lands — on the section page, with the hub built underneath. */}
       <Stack.Screen name="Search" component={MediaScreen} />
+      <Stack.Screen name="MovieRecommendations" component={MovieRecommendationsScreen} />
       {/* The search screen, pushed over the hub or a section page by their search buttons. */}
       <Stack.Screen name="MediaSearch" component={SearchScreen} />
       {/* The Media tab's one filter surface — a full page pushed over the

@@ -2,7 +2,6 @@ import { memo, type ReactNode } from "react";
 import { Linking, Pressable, ScrollView, StyleSheet, View, useWindowDimensions, type StyleProp, type ViewStyle } from "react-native";
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
-import Svg, { Path } from "react-native-svg";
 // Deep import, not the "@expo/vector-icons" root (HubHero explains).
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { Skeleton } from "@/components/common/Skeleton";

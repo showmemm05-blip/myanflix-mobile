@@ -22,7 +22,7 @@ import { Chip } from "@/components/common/Chip";
 import { Skeleton } from "@/components/common/Skeleton";
 import { ListFooterSpinner } from "@/components/common/ListFooterSpinner";
 import { MediaCard, MediaCardSkeleton } from "@/components/common/MediaCard";
-import { isRecentlyAdded, movieCardContent, seriesCardContent } from "@/components/movie/mediaItems";
+import { isNewMovie, isRecentlyAdded, movieCardContent, seriesCardContent } from "@/components/movie/mediaItems";
 import { LandscapeRail, type LandscapeItem } from "@/components/movie/LandscapeRail";
 import { RankedRail } from "@/components/movie/RankedRail";
 import {
@@ -256,7 +256,7 @@ export function CategoryDetailScreen({ route, navigation }: Props) {
         title: m.title,
         imageUrl: m.coverUrl ?? m.posterUrl,
         accessType: m.accessType,
-        isNew: isRecentlyAdded(m.createdAt),
+        isNew: isNewMovie(m.createdAt),
         rating: m.rating > 0 ? m.rating : null,
         meta: m.rating > 0 ? [m.releaseYear] : [m.releaseYear, formatDuration(m.duration)],
         onPress: () => goToMovieDetails(m),

@@ -35,7 +35,7 @@ const keyExtractor = (item: BookAuthorListItem) => item.id;
  * The bar's height under the inset before it is measured: the control row,
  * the large title (8 + 40 + 8) and the search block (8 + 48 + 8).
  */
-const BAR_ROWS_ESTIMATE = GLASS_BAR_ROW + 56 + 64;
+const BAR_ROWS_ESTIMATE = GLASS_BAR_ROW + theme.layout.minTouch + 64;
 
 /**
  * Every author in the catalogue (Authors.dc.html) — reached from the Search
@@ -251,6 +251,7 @@ export function AuthorsListScreen({ navigation }: Props) {
             onSubmit={() => {}}
             onClear={clearSearch}
             placeholder={t.search.placeholderAuthors}
+            tone="glass"
             accessibilityLabel={t.authors.searchLabel}
             clearAccessibilityLabel={t.common.clear}
           />

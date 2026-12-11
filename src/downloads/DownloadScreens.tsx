@@ -1,20 +1,30 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
-  Alert,
   Pressable,
+  ScrollView,
   SectionList,
   StyleSheet,
   Switch,
   View,
+  useWindowDimensions,
 } from "react-native";
 import Ionicons from "@expo/vector-icons/Ionicons";
-import { Image } from "expo-image";
+import { useAnimatedRef, useScrollOffset } from "react-native-reanimated";
 import { NetworkStateType, useNetworkState } from "expo-network";
 import { useQuery } from "@tanstack/react-query";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { TopBar } from "@/components/layout/TopBar";
+import { GlassBarBackground, GlassTarget, useGlassBar } from "@/components/layout/GlassBar";
+import { PageHeading } from "@/components/library/PageHeading";
+import { HaloIcon, StateBlock } from "@/components/library/LibraryState";
+import { PosterThumb } from "@/components/library/PosterThumb";
+import { ProgressTrack } from "@/components/common/ProgressTrack";
+import { BottomSheet } from "@/components/ui/BottomSheet";
 import { Button } from "@/components/ui/Button";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { IconButton } from "@/components/ui/IconButton";
+import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { ThemedText } from "@/components/ui/ThemedText";
 import { useLanguage } from "@/localization/LanguageProvider";
 import { useAuthStore } from "@/store/authStore";
@@ -40,31 +50,17 @@ type LibraryProps = NativeStackScreenProps<
   RootStackParamList,
   "OfflineLibrary"
 >;
+type DownloadTab = "active" | "completed";
+type DownloadSection = { key: DownloadTab; data: SavedMovie[] };
+
+function RowSeparator() {
+  return <View style={styles.rowGap} />;
+}
+
 function formatSize(bytes: number) {
   return bytes >= 1024 ** 3
     ? `${(bytes / 1024 ** 3).toFixed(1)} GB`
     : `${Math.round(bytes / 1024 ** 2)} MB`;
-}
-
-function IconAction({
-  icon,
-  label,
-  onPress,
-}: {
-  icon: keyof typeof Ionicons.glyphMap;
-  label: string;
-  onPress: () => void;
-}) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      onPress={onPress}
-      style={styles.iconAction}
-    >
-      <Ionicons name={icon} size={19} color={theme.colors.text} />
-    </Pressable>
-  );
 }
 
 function DownloadProgress({
@@ -114,20 +110,12 @@ function DownloadProgress({
           {d.remaining.replace("{minutes}", String(time))}
         </ThemedText>
       )}
-      <View
-        style={styles.track}
-        accessibilityRole="progressbar"
-        accessibilityLabel={item.title}
-        accessibilityValue={{ min: 0, now: percent, max: 100 }}
-      >
-        <View
-          style={[
-            styles.fill,
-            !active && styles.inactiveFill,
-            { width: `${percent}%` },
-          ]}
-        />
-      </View>
+      <ProgressTrack
+        progress={percent / 100}
+        color={active ? theme.colors.primary : theme.colors.textMuted}
+        trackColor={theme.colors.borderStrong}
+        style={styles.progressTrack}
+      />
       <ThemedText variant="muted">
         {(active?.stage !== "preparing" || preparation?.phase === "reading") &&
           `${percent}% · `}
@@ -147,20 +135,7 @@ function DownloadPoster({
   const movie = useMovie(
     online && !item.posterUrl ? item.movieId : undefined,
   ).data;
-  const poster = item.posterUrl || movie?.posterUrl || movie?.coverUrl;
-  return (
-    <View style={styles.poster}>
-      <Ionicons name="film-outline" size={25} color={theme.colors.textMuted} />
-      {poster && (
-        <Image
-          source={poster}
-          cachePolicy="memory-disk"
-          contentFit="cover"
-          style={StyleSheet.absoluteFill}
-        />
-      )}
-    </View>
-  );
+  return <PosterThumb uri={item.posterUrl || movie?.posterUrl || movie?.coverUrl} width={80} />;
 }
 
 export function OfflineLibrary({ route, navigation }: LibraryProps) {
@@ -170,11 +145,13 @@ export function OfflineLibrary({ route, navigation }: LibraryProps) {
   const owner = useDownloadOwner();
   const onlineUser = useAuthStore((s) => s.user?.id);
   const subscription = useSubscriptionStatus({ enabled: !!onlineUser });
-  const items = library((s) => s.items).filter((item) => item.userId === owner);
+  const storedItems = library((s) => s.items);
+  const items = useMemo(() => storedItems.filter((item) => item.userId === owner), [storedItems, owner]);
   const wifi = library((s) => s.wifiOnly);
   const [picked, setPicked] = useState("");
-  const [tab, setTab] = useState<"active" | "completed">("active");
+  const [tab, setTab] = useState<DownloadTab>("active");
   const [settings, setSettings] = useState(false);
+  const [pendingRemoval, setPendingRemoval] = useState<SavedMovie | null>(null);
   const network = useNetworkState();
   const waitingForWifi =
     wifi &&
@@ -183,14 +160,11 @@ export function OfflineLibrary({ route, navigation }: LibraryProps) {
   const selectedMovie = useMovie(
     onlineUser ? selection?.movieId : undefined,
   ).data;
-  const active = items.filter((item) => item.state !== "ready");
-  const completed = items.filter((item) => item.state === "ready");
-  const sections = [
-    ...(tab === "active" && active.length
-      ? [{ key: "active", data: active }]
-      : []),
-    ...(completed.length ? [{ key: "completed", data: completed }] : []),
-  ];
+  const active = useMemo(() => items.filter((item) => item.state !== "ready"), [items]);
+  const completed = useMemo(() => items.filter((item) => item.state === "ready"), [items]);
+  const sections: DownloadSection[] = [];
+  if (tab === "active" && active.length) sections.push({ key: "active", data: active });
+  if (completed.length) sections.push({ key: "completed", data: completed });
   const options = useQuery({
     queryKey: ["download-options", selection?.movieId, owner],
     enabled: !!onlineUser && !!selection && !!subscription.data?.isActive,
@@ -219,367 +193,337 @@ export function OfflineLibrary({ route, navigation }: LibraryProps) {
     : ["720p", "480p", "360p", "1080p"].find((q) => qualities.includes(q));
   const existing = items.some((i) => i.movieId === selection?.movieId);
   const insets = useSafeAreaInsets();
+  const { fontScale } = useWindowDimensions();
+  const glass = useGlassBar();
+  const listRef = useAnimatedRef<SectionList<SavedMovie, DownloadSection>>();
+  useScrollOffset(listRef, glass.scrollY);
   return (
     <View style={styles.page}>
-      <View style={styles.header}>
-        <TopBar
-          title={d.library}
-          onBack={() => navigation.goBack()}
-          rightIcon="options-outline"
-          onRightPress={() => setSettings((value) => !value)}
-          rightAccessibilityLabel={d.settings}
-        />
-        <View style={styles.tabs} accessibilityRole="tablist">
-          {(
-            [
-              ["active", d.downloading, active.length],
-              ["completed", d.downloaded, completed.length],
-            ] as const
-          ).map(([key, label, count]) => (
-            <Pressable
-              key={key}
-              style={[styles.tab, tab === key && styles.selectedTab]}
-              onPress={() => setTab(key)}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: tab === key }}
-            >
-              <ThemedText weight={tab === key ? "bold" : "medium"}>
-                {label} ({count})
-              </ThemedText>
-            </Pressable>
-          ))}
-        </View>
-        {settings && (
-          <View style={styles.settings}>
-            <View style={styles.row}>
-              <ThemedText variant="body">{d.wifi}</ThemedText>
-              <Switch
-                accessibilityLabel={d.wifi}
-                value={wifi}
-                onValueChange={setWifiOnly}
-              />
-            </View>
-            {usage.data && (
-              <ThemedText variant="muted">
-                {d.slots
-                  .replace("{used}", String(usage.data.items.length))
-                  .replace("{limit}", String(usage.data.limit))}
-              </ThemedText>
-            )}
-          </View>
-        )}
-      </View>
-      <SectionList
-        sections={sections}
-        stickySectionHeadersEnabled={false}
-        keyExtractor={(i) => i.movieId}
-        renderSectionHeader={({ section }) =>
-          section.key === "completed" && tab === "active" ? (
-            <ThemedText variant="section" style={styles.sectionHeading}>
-              {d.completed}
-            </ThemedText>
-          ) : null
-        }
-        contentContainerStyle={[
-          styles.list,
-          { paddingBottom: insets.bottom + 24 },
-        ]}
-        ListHeaderComponent={
-          <View style={styles.group}>
-            {selection && !existing && (
-              <View style={styles.card}>
-                <ThemedText variant="section">{selection.title}</ThemedText>
-                {subscription.data?.isActive && (
-                  <>
-                    <View style={styles.choices}>
-                      {qualities.map((q) => (
-                        <Button
-                          key={q}
-                          title={q}
-                          variant={q === quality ? "solid" : "secondary"}
-                          onPress={() => setPicked(q)}
-                        />
-                      ))}
-                    </View>
-                    {quality && selection.duration > 0 && (
-                      <ThemedText variant="muted">
-                        {d.estimate}{" "}
-                        {formatSize(
-                          (selection.duration *
-                            60 *
-                            ({
-                              "1080p": 5000,
-                              "720p": 2800,
-                              "480p": 1200,
-                              "360p": 800,
-                            }[quality] ?? 1200) *
-                            1000) /
-                            8,
-                        )}
-                      </ThemedText>
-                    )}
-                    {options.isError ? (
-                      <Button
-                        title={t.common.retry}
-                        onPress={() => void options.refetch()}
-                      />
-                    ) : (
-                      <Button
-                        title={
-                          options.isLoading
-                            ? t.common.loading
-                            : quality
-                              ? d.download
-                              : d.unavailable
-                        }
-                        disabled={!quality || !owner}
-                        onPress={() => {
-                          if (owner && quality)
-                            void enqueue({
-                              ...selection,
-                              posterUrl:
-                                selectedMovie?.posterUrl ??
-                                selectedMovie?.coverUrl,
-                              userId: owner,
-                              quality,
-                              state: "queued",
-                            });
-                          setTab("active");
-                        }}
-                      />
-                    )}
-                  </>
-                )}
-                {subscription.isError && (
-                  <Button
-                    title={t.common.retry}
-                    onPress={() => void subscription.refetch()}
-                  />
-                )}
+      <GlassTarget targetRef={glass.blurTarget}>
+        <SectionList<SavedMovie, DownloadSection>
+          ref={listRef}
+          sections={sections}
+          showsVerticalScrollIndicator={false}
+          scrollEventThrottle={16}
+          stickySectionHeadersEnabled={false}
+          keyExtractor={(i) => i.movieId}
+          ItemSeparatorComponent={RowSeparator}
+          renderSectionHeader={({ section }) =>
+            section.key === "completed" && tab === "active" ? (
+              <View style={styles.sectionHeading}>
+                <ThemedText variant="caption" weight="extrabold" color={theme.colors.textMuted} accessibilityRole="header">
+                  {d.completed}
+                </ThemedText>
+                <View style={styles.sectionRule} />
               </View>
-            )}
-            {onlineUser && subscription.data && !subscription.data.isActive && (
-              <Button
-                title={d.upgrade}
-                variant="premium"
-                onPress={() =>
-                  navigation.navigate("Profile", { screen: "Subscribe" })
-                }
+            ) : null
+          }
+          contentContainerStyle={[
+            styles.list,
+            { paddingTop: glass.barHeight, paddingBottom: insets.bottom + theme.spacing.xl },
+          ]}
+          ListHeaderComponent={
+            <View style={styles.group}>
+              <PageHeading title={d.library} style={styles.heading} />
+              <SegmentedControl
+                wrap
+                value={tab}
+                onChange={(value) => setTab(value === "completed" ? "completed" : "active")}
+                options={[
+                  { value: "active", label: `${d.downloading} (${active.length})` },
+                  { value: "completed", label: `${d.downloaded} (${completed.length})` },
+                ]}
               />
-            )}
-          </View>
-        }
-        ListEmptyComponent={
-          selection ? undefined : (
-            <ThemedText variant="muted">{d.empty}</ThemedText>
-          )
-        }
-        renderItem={({ item }) => {
-          const ready = item.state === "ready";
-          const play = () =>
-            navigation.navigate("Player", {
-              movieId: item.movieId,
-              offlineOnly: true,
-            });
-          const remove = () =>
-            Alert.alert(d.remove, item.title, [
-              { text: t.common.cancel, style: "cancel" },
-              {
-                text: d.remove,
-                style: "destructive",
-                onPress: () => void removeDownload(item).catch(() => {}),
-              },
-            ]);
-          return (
-            <View style={[styles.card, styles.downloadRow]}>
-              <DownloadPoster item={item} online={!!onlineUser} />
-              <View style={styles.details}>
-                <View style={styles.row}>
-                  <ThemedText
-                    weight="bold"
-                    numberOfLines={2}
-                    style={styles.title}
-                  >
-                    {item.title}
-                  </ThemedText>
-                  {!ready && item.state !== "removing" && (
-                    <View style={styles.actions}>
-                      {item.state === "queued" ? (
-                        <IconAction
-                          icon="pause"
-                          label={d.pause}
-                          onPress={() => pause(item)}
+              {selection && !existing && (
+                <View style={styles.card}>
+                  <ThemedText variant="section">{selection.title}</ThemedText>
+                  {subscription.data?.isActive && (
+                    <>
+                      <View style={styles.choices}>
+                        {qualities.map((q) => (
+                          <Button
+                            key={q}
+                            title={q}
+                            variant={q === quality ? "solid" : "secondary"}
+                            onPress={() => setPicked(q)}
+                          />
+                        ))}
+                      </View>
+                      {quality && selection.duration > 0 && (
+                        <ThemedText variant="muted">
+                          {d.estimate}{" "}
+                          {formatSize(
+                            (selection.duration *
+                              60 *
+                              ({
+                                "1080p": 5000,
+                                "720p": 2800,
+                                "480p": 1200,
+                                "360p": 800,
+                              }[quality] ?? 1200) *
+                              1000) /
+                              8,
+                          )}
+                        </ThemedText>
+                      )}
+                      {options.isError ? (
+                        <Button
+                          title={t.common.retry}
+                          onPress={() => void options.refetch()}
                         />
                       ) : (
-                        !!onlineUser && (
-                          <IconAction
-                            icon="play"
-                            label={d.resume}
-                            onPress={() => void enqueue(item)}
-                          />
-                        )
+                        <Button
+                          title={
+                            options.isLoading
+                              ? t.common.loading
+                              : quality
+                                ? d.download
+                                : d.unavailable
+                          }
+                          disabled={!quality || !owner}
+                          onPress={() => {
+                            if (owner && quality)
+                              void enqueue({
+                                ...selection,
+                                posterUrl:
+                                  selectedMovie?.posterUrl ??
+                                  selectedMovie?.coverUrl,
+                                userId: owner,
+                                quality,
+                                state: "queued",
+                              });
+                            setTab("active");
+                          }}
+                        />
                       )}
-                      <IconAction
-                        icon="close"
-                        label={d.remove}
-                        onPress={remove}
-                      />
-                    </View>
+                    </>
+                  )}
+                  {subscription.isError && (
+                    <Button
+                      title={t.common.retry}
+                      onPress={() => void subscription.refetch()}
+                    />
                   )}
                 </View>
-                {ready ? (
-                  <>
-                    <ThemedText variant="muted">
-                      {item.bytes ? formatSize(item.bytes) + " · " : ""}
-                      {item.quality}
-                    </ThemedText>
-                    <Pressable
-                      onPress={play}
-                      accessibilityRole="button"
-                      style={styles.play}
-                    >
-                      <Ionicons
-                        name="play"
-                        size={14}
-                        color={theme.colors.text}
-                      />
-                      <ThemedText weight="bold">{t.player.play}</ThemedText>
-                    </Pressable>
-                  </>
-                ) : (
-                  <DownloadProgress
-                    item={item}
-                    waitingForWifi={waitingForWifi}
-                  />
-                )}
-                {item.state === "failed" && (
-                  <ThemedText variant="muted">
-                    {item.error === "space"
-                      ? d.space
-                      : item.error === "limit"
-                        ? d.limit
-                        : item.error === "expired"
-                          ? d.expired
-                          : item.error === "preparation"
-                            ? d.preparationFailed
-                            : item.error === "background"
-                              ? d.backgroundFailed
-                              : d.failedHint}
-                  </ThemedText>
-                )}
-              </View>
-              {ready && (
-                <Pressable
-                  onPress={play}
-                  onLongPress={remove}
-                  accessibilityRole="button"
-                  accessibilityLabel={d.ready}
-                  accessibilityActions={[{ name: "remove", label: d.remove }]}
-                  onAccessibilityAction={(event) => {
-                    if (event.nativeEvent.actionName === "remove") remove();
-                  }}
-                >
-                  <Ionicons name="checkmark-circle" size={28} color={green} />
-                </Pressable>
               )}
-              {ready && (
-                <IconAction
-                  icon="ellipsis-horizontal"
-                  label={d.remove}
-                  onPress={remove}
+              {onlineUser && subscription.data && !subscription.data.isActive && (
+                <Button
+                  title={d.upgrade}
+                  variant="premium"
+                  onPress={() =>
+                    navigation.navigate("Profile", { screen: "Subscribe" })
+                  }
                 />
               )}
             </View>
-          );
+          }
+          ListEmptyComponent={
+            selection ? undefined : (
+              <StateBlock
+                art={<HaloIcon icon="download-outline" />}
+                title={d.noDownloadsYet}
+                body={d.empty}
+                style={styles.stateBlock}
+              />
+            )
+          }
+          renderItem={({ item }) => {
+            const ready = item.state === "ready";
+            const play = () =>
+              navigation.navigate("Player", {
+                movieId: item.movieId,
+                offlineOnly: true,
+              });
+            const remove = () => setPendingRemoval(item);
+            return (
+              <View style={styles.downloadRow}>
+                <DownloadPoster item={item} online={!!onlineUser} />
+                <View style={styles.details}>
+                  <View style={styles.row}>
+                    <ThemedText
+                      variant="body"
+                      weight="extrabold"
+                      style={styles.title}
+                    >
+                      {item.title}
+                    </ThemedText>
+                    {ready && (
+                      <IconButton
+                        icon="ellipsis-horizontal"
+                        variant="ghost"
+                        accessibilityLabel={d.remove}
+                        onPress={remove}
+                      />
+                    )}
+                  </View>
+                  {ready ? (
+                    <>
+                      <ThemedText variant="caption" color={theme.colors.textMuted}>
+                        {item.bytes ? formatSize(item.bytes) + " · " : ""}
+                        {item.quality}
+                      </ThemedText>
+                      <Pressable
+                        onPress={play}
+                        onLongPress={remove}
+                        accessibilityRole="button"
+                        accessibilityLabel={`${t.player.play} ${item.title}, ${d.ready}`}
+                        accessibilityActions={[{ name: "remove", label: d.remove }]}
+                        onAccessibilityAction={(event) => {
+                          if (event.nativeEvent.actionName === "remove") remove();
+                        }}
+                        style={({ pressed }) => [styles.play, pressed && styles.playPressed]}
+                      >
+                        <Ionicons
+                          name="play-circle-outline"
+                          size={20}
+                          color={theme.colors.text}
+                        />
+                        <ThemedText weight="bold">{t.player.play}</ThemedText>
+                      </Pressable>
+                    </>
+                  ) : (
+                    <>
+                      <DownloadProgress item={item} waitingForWifi={waitingForWifi} />
+                      {item.state !== "removing" && (
+                        <View style={styles.actions}>
+                          {item.state === "queued" ? (
+                            <IconButton
+                              icon="pause"
+                              variant="tonal"
+                              accessibilityLabel={d.pause}
+                              onPress={() => pause(item)}
+                            />
+                          ) : !!onlineUser ? (
+                            <IconButton
+                              icon="play"
+                              variant="tonal"
+                              accessibilityLabel={d.resume}
+                              onPress={() => void enqueue(item)}
+                            />
+                          ) : null}
+                          <IconButton
+                            icon="close"
+                            variant="ghost"
+                            accessibilityLabel={d.remove}
+                            onPress={remove}
+                          />
+                        </View>
+                      )}
+                    </>
+                  )}
+                  {item.state === "failed" && (
+                    <ThemedText variant="muted">
+                      {item.error === "space"
+                        ? d.space
+                        : item.error === "limit"
+                          ? d.limit
+                          : item.error === "expired"
+                            ? d.expired
+                            : item.error === "preparation"
+                              ? d.preparationFailed
+                              : item.error === "background"
+                                ? d.backgroundFailed
+                                : d.failedHint}
+                    </ThemedText>
+                  )}
+                </View>
+              </View>
+            );
+          }}
+        />
+      </GlassTarget>
+
+      <GlassBarBackground scrollY={glass.scrollY} height={glass.barHeight} blurTarget={glass.blurTarget} />
+      <TopBar
+        floating
+        touchThrough
+        onLayout={glass.onBarLayout}
+        onBack={() => navigation.goBack()}
+        backAccessibilityLabel={t.common.back}
+        rightIcon="options-outline"
+        onRightPress={() => setSettings(true)}
+        rightAccessibilityLabel={d.settings}
+      />
+
+      <BottomSheet
+        visible={settings}
+        title={d.settings}
+        onClose={() => setSettings(false)}
+        snapHeight={192 + Math.ceil(38 * fontScale) + Math.max(insets.bottom, theme.spacing.md)}
+        footer={<Button title={t.library.done} onPress={() => setSettings(false)} />}
+      >
+        <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.settings}>
+          <View style={styles.row}>
+            <ThemedText variant="body" style={styles.title}>{d.wifi}</ThemedText>
+            <Switch accessibilityLabel={d.wifi} value={wifi} onValueChange={setWifiOnly} />
+          </View>
+          {usage.data && (
+            <ThemedText variant="muted" color={theme.colors.textMuted}>
+              {d.slots
+                .replace("{used}", String(usage.data.items.length))
+                .replace("{limit}", String(usage.data.limit))}
+            </ThemedText>
+          )}
+        </ScrollView>
+      </BottomSheet>
+      <ConfirmDialog
+        visible={pendingRemoval !== null}
+        title={d.remove}
+        message={pendingRemoval?.title}
+        cancelLabel={t.common.cancel}
+        confirmLabel={t.common.remove}
+        onCancel={() => setPendingRemoval(null)}
+        onConfirm={() => {
+          if (!pendingRemoval) return;
+          setPendingRemoval(null);
+          void removeDownload(pendingRemoval).catch(() => {});
         }}
       />
     </View>
   );
 }
 
-const green = "#24B98B";
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: theme.colors.background },
-  header: {
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderColor: theme.colors.borderStrong,
-  },
-  tabs: {
+  heading: { paddingHorizontal: 0 },
+  sectionHeading: {
     flexDirection: "row",
-    marginHorizontal: 16,
-  },
-  tab: {
-    flex: 1,
-    minHeight: 44,
-    justifyContent: "center",
     alignItems: "center",
-    borderBottomWidth: 2,
-    borderBottomColor: "transparent",
+    gap: theme.spacing.sm,
+    marginTop: theme.spacing.lg,
+    marginBottom: theme.spacing.sm,
   },
-  selectedTab: { borderBottomColor: theme.colors.text },
-  sectionHeading: { marginTop: 12, marginBottom: 9 },
-  progress: { gap: 5 },
-  track: {
-    height: 5,
-    borderRadius: 3,
-    overflow: "hidden",
-    backgroundColor: "#2B2F3B",
-    marginTop: 4,
-  },
-  fill: { height: "100%", backgroundColor: green, borderRadius: 3 },
-  inactiveFill: { backgroundColor: theme.colors.textMuted },
-  list: { padding: 16 },
-  group: { gap: 12 },
-  settings: {
-    backgroundColor: "#171A25",
-    borderRadius: 12,
-    padding: 12,
-    marginHorizontal: 16,
-    marginTop: 10,
-    marginBottom: 12,
-  },
+  sectionRule: { flex: 1, height: 1, backgroundColor: theme.colors.border },
+  progress: { gap: theme.spacing.xs },
+  progressTrack: { marginTop: theme.spacing.xs },
+  list: { flexGrow: 1, paddingHorizontal: theme.layout.screenPadding },
+  group: { gap: theme.spacing.md, paddingBottom: theme.spacing.md },
+  settings: { gap: theme.spacing.sm, paddingVertical: theme.spacing.sm },
   card: {
-    padding: 12,
-    gap: 10,
-    borderRadius: 15,
-    borderWidth: 1,
-    borderColor: "#282D3B",
-    backgroundColor: "#171A25",
-    marginBottom: 10,
+    padding: theme.spacing.md,
+    gap: theme.spacing.sm,
+    borderRadius: theme.radius.xl,
+    backgroundColor: theme.colors.surface,
   },
-  downloadRow: { flexDirection: "row", alignItems: "center" },
-  poster: {
-    width: 60,
-    height: 87,
-    borderRadius: 8,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: "#252838",
-    overflow: "hidden",
-  },
-  details: { flex: 1, gap: 5 },
-  title: { flex: 1 },
-  actions: { flexDirection: "row", gap: 5 },
-  iconAction: {
-    width: 38,
-    height: 38,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: 19,
-    backgroundColor: "#2B2F3B",
-  },
+  downloadRow: { flexDirection: "row", gap: 14, minHeight: 120 },
+  rowGap: { height: theme.spacing.md },
+  details: { flex: 1, minWidth: 0, gap: theme.spacing.xs, paddingTop: theme.spacing.xs },
+  title: { flex: 1, minWidth: 0 },
+  actions: { flexDirection: "row", gap: theme.spacing.sm, marginTop: theme.spacing.xs },
   play: {
     alignSelf: "flex-start",
     flexDirection: "row",
     alignItems: "center",
-    gap: 7,
-    minHeight: 32,
+    gap: theme.spacing.sm,
+    minHeight: theme.layout.minTouch,
   },
+  playPressed: { opacity: 0.75 },
   row: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
     gap: 5,
   },
-  choices: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  choices: { flexDirection: "row", flexWrap: "wrap", gap: theme.spacing.sm },
+  stateBlock: { marginTop: 72 },
 });

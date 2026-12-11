@@ -137,7 +137,7 @@ export function SettingsRow({
   accessibilityRole,
   danger,
   external,
-  leadingSubtitle,
+  value,
   glyph,
 }: {
   icon: keyof typeof Ionicons.glyphMap;
@@ -148,8 +148,8 @@ export function SettingsRow({
   accessibilityRole?: "button" | "link";
   danger?: boolean;
   external?: boolean;
-  /** Something drawn before the subtitle text (the language's flag). */
-  leadingSubtitle?: string;
+  /** The current setting shown beside the label. */
+  value?: string;
   /**
    * A 22pt glyph of the row's own in place of `icon`, for a mark Ionicons
    * does not have (the withdrawal code's shield-and-lock). `icon` still names
@@ -172,10 +172,15 @@ export function SettingsRow({
         </ThemedText>
         {subtitle ? (
           <ThemedText variant="caption" weight="regular" color={theme.colors.textFaint}>
-            {leadingSubtitle ? `${leadingSubtitle}  ${subtitle}` : subtitle}
+            {subtitle}
           </ThemedText>
         ) : null}
       </View>
+      {value ? (
+        <ThemedText variant="caption" weight="regular" color={theme.colors.textMuted} style={styles.settingsValue}>
+          {value}
+        </ThemedText>
+      ) : null}
       <Ionicons name={external ? "open-outline" : "chevron-forward"} size={20} color={theme.colors.textFaint} />
     </PressableScale>
   );
@@ -229,4 +234,5 @@ const styles = StyleSheet.create({
   },
   settingsRowTall: { minHeight: 64, paddingVertical: 11 },
   settingsText: { flex: 1, minWidth: 0 },
+  settingsValue: { flexShrink: 1, maxWidth: "40%", textAlign: "right" },
 });

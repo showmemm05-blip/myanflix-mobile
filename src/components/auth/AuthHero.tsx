@@ -106,7 +106,7 @@ export function AuthHero({ size, muted, children }: Props) {
     <Animated.View style={[styles.hero, heightStyle]}>
       <HeroArt muted={!!muted} />
       <View style={[styles.wordmarkRow, { paddingTop: insets.top + 18 }]}>
-        <Wordmark />
+        <AuthWordmark />
       </View>
       <View style={styles.grow} />
       <View style={styles.bottom}>{children}</View>
@@ -115,7 +115,7 @@ export function AuthHero({ size, muted, children }: Props) {
 }
 
 /** The 6×24 crimson bar + "MyanFlix" in 22/28 black — the app bar's wordmark. */
-function Wordmark() {
+export function AuthWordmark() {
   const { t } = useLanguage();
   return (
     <View style={styles.wordmark}>

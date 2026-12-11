@@ -12,6 +12,11 @@ export const moviesService = {
     return { ...res, items: res.items.map(mapMovie) };
   },
 
+  async getRecommendations(page: number, limit: number, options: RequestSignalOptions = {}): Promise<PaginatedResponse<Movie>> {
+    const res = await moviesApi.getRecommendations(page, limit, options);
+    return { ...res, items: res.items.map(mapMovie) };
+  },
+
   async getFacets(options: RequestSignalOptions = {}): Promise<MovieFacets> {
     return moviesApi.getFacets(options);
   },

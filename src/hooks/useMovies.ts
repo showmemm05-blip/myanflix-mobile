@@ -116,13 +116,14 @@ export function useMovieSuggestions(term: string, enabled: boolean) {
  * The filter vocabulary. 5-minute staleTime on top of the server's own 60s
  * cache — facet values change only when the admin edits metadata.
  */
-export function useMovieFacets() {
+export function useMovieFacets(enabled = true) {
   return useQuery({
     queryKey: ["movies", "facets"],
     // The same abort handle the two catalogue queries above already forward —
     // leaving a screen mid-flight cancels the request instead of letting it run
     // to completion on the radio.
     queryFn: ({ signal }) => moviesService.getFacets({ signal }),
+    enabled,
     staleTime: 5 * 60_000,
   });
 }

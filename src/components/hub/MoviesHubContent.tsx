@@ -2,7 +2,7 @@ import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { useQueryClient } from "@tanstack/react-query";
 import { FadeInView } from "@/components/ui/FadeInView";
-import { isRecentlyAdded } from "@/components/movie/mediaItems";
+import { isNewMovie } from "@/components/movie/mediaItems";
 import { MoviePosterCell, PosterCellSkeleton } from "@/components/search/PosterCell";
 import { SortFilterSheet } from "@/components/search/SortFilterSheet";
 import {
@@ -32,6 +32,7 @@ import type { MediaResults } from "@/components/hub/useMediaResults";
 import { useMediaTabNavigation } from "@/components/hub/mediaTabNavigation";
 import { BROWSE_STALE_TIME_MS, useMovieFacets, useMovies, useMoviesInfinite } from "@/hooks/useMovies";
 import { useCategories } from "@/hooks/useCategories";
+import { useMovieRecommendations } from "@/hooks/useMovieRecommendations";
 import { useSubscriptionStatus } from "@/hooks/useSubscription";
 import { useToggleWatchlist, useWatchlist } from "@/hooks/useWatchlist";
 import { LIST_PAGE_SIZE, flattenPages } from "@/hooks/pagination";
@@ -135,8 +136,8 @@ function resultsTitle(
  * model: browse → pick a category or genre → see its titles → scroll, and
  * more load by themselves.
  *
- * BROWSE (no genre picked): the hero — the five newest movies, those with
- * art first (there is no featured flag) — then shelves: Trending now (most
+ * BROWSE (no genre picked): the hero — You May Like for signed-in viewers
+ * and the newest movies as a fallback — then shelves: Trending now (most
  * viewed among last year's and this year's releases), Popular (most viewed,
  * ranked), New releases (release year), Top rated (rated titles only),
  * Recently added, Free to watch, then the genres (GET /movies/facets) and
@@ -184,6 +185,7 @@ export const MoviesHubContent = memo(function MoviesHubContent({ active, scroll,
     [navigation],
   );
   const openSubscribe = useCallback(() => navigation.navigate("Subscribe"), [navigation]);
+  const openRecommendations = useCallback(() => navigation.navigate("MovieRecommendations"), [navigation]);
   /**
    * The grid's play disc — the Media tab's rule: plays when the viewer has
    * access, otherwise the movie's page (where Subscribe and the locked note live).
@@ -203,33 +205,47 @@ export const MoviesHubContent = memo(function MoviesHubContent({ active, scroll,
   const newestPage = newestQuery.data?.pages[0];
   const facetsQuery = useMovieFacets();
   const categoriesQuery = useCategories();
+  const recommendations = useMovieRecommendations(
+    active && !showResults && isAuthenticated,
+    newestPage?.items,
+  );
+  const showRecommendations = isAuthenticated && !recommendations.isLoading && recommendations.movies.length > 0;
 
-  /* ---- the hero slides (browse: the newest; results: the genre's newest) ---- */
+  /* ---- the hero slides ---- */
   const buildSlides = useCallback(
-    (movies: readonly Movie[]): HubHeroSlide[] =>
-      featureNewest(movies, (movie) => !!(movie.posterUrl ?? movie.coverUrl), HERO_COUNT).map((movie) => {
-        const isNew = isRecentlyAdded(movie.createdAt);
-        // While a signed-in viewer's subscription is still on its way, a
-        // premium title gets neither the gold Subscribe (wrong for a
-        // subscriber) nor the player: a plain Play to the movie's page,
-        // which decides for itself — as the Series hub does.
-        const accessPending = movieAccessType(movie) !== "FREE" && subscriptionPending;
-        const canWatch = !accessPending && hasAccess(movieAccessType(movie), isSubscribed);
-        const locked = !accessPending && !canWatch;
-        const action = locked ? t.series.subscribeToWatch : t.player.play;
-        const openDetails = () => openMovie(movie);
-        return {
+    (movies: readonly Movie[], recommended = false): HubHeroSlide[] => {
+      const featured = recommended
+        ? movies.slice(0, HERO_COUNT)
+        : featureNewest(movies, (movie) => !!(movie.posterUrl ?? movie.coverUrl), HERO_COUNT);
+      return featured.map((movie) => {
+        const isNew = isNewMovie(movie.createdAt);
+        const accessType = movieAccessType(movie);
+        const slide: HubHeroSlide = {
           key: movie.id,
           title: movie.title,
           // The stage is portrait: the poster first, the cover if that is all there is.
           imageUrl: movie.posterUrl ?? movie.coverUrl,
           isNew,
-          accessType: movieAccessType(movie),
-          kicker: isNew ? t.browse.recentlyAdded : t.hub.featured,
+          accessType,
+          kicker: recommended ? t.hub.youMayLike : isNew ? t.browse.recentlyAdded : t.hub.featured,
           rating: movie.rating > 0 ? movie.rating : null,
           meta: [yearOf(movie), formatDuration(movie.duration), movie.genre || null],
           blurb: localizedDescription(movie, language) || null,
           onOpenMovie: (origin) => openMovie(movie, origin),
+        };
+        if (recommended) return { ...slide, onSeeAll: openRecommendations };
+
+        // While a signed-in viewer's subscription is still on its way, a
+        // premium title gets neither the gold Subscribe (wrong for a
+        // subscriber) nor the player: a plain Play to the movie's page,
+        // which decides for itself — as the Series hub does.
+        const accessPending = accessType !== "FREE" && subscriptionPending;
+        const canWatch = !accessPending && hasAccess(accessType, isSubscribed);
+        const locked = !accessPending && !canWatch;
+        const action = locked ? t.series.subscribeToWatch : t.player.play;
+        const openDetails = () => openMovie(movie);
+        return {
+          ...slide,
           primary: {
             kind: locked ? "subscribe" : "play",
             label: action,
@@ -247,10 +263,14 @@ export const MoviesHubContent = memo(function MoviesHubContent({ active, scroll,
             accessibilityLabel: t.hub.moreAbout.replace("{title}", movie.title),
           },
         };
-      }),
-    [isSubscribed, subscriptionPending, savedIds, t, language, playMovie, openSubscribe, openMovie, toggleSaved],
+      });
+    },
+    [isSubscribed, subscriptionPending, savedIds, t, language, playMovie, openSubscribe, openMovie, openRecommendations, toggleSaved],
   );
-  const browseSlides = useMemo(() => buildSlides(newestPage?.items ?? []), [buildSlides, newestPage]);
+  const browseSlides = useMemo(
+    () => showRecommendations ? buildSlides(recommendations.movies, true) : buildSlides(newestPage?.items ?? []),
+    [buildSlides, newestPage, recommendations.movies, showRecommendations],
+  );
   const heroEmpty = useMemo(
     () => ({ title: t.hub.emptyMoviesTitle, message: t.hub.emptyMoviesBody, seed: "movies" }),
     [t],
@@ -357,7 +377,7 @@ export const MoviesHubContent = memo(function MoviesHubContent({ active, scroll,
         // A 16:9 frame: the landscape cover first.
         imageUrl: movie.coverUrl ?? movie.posterUrl,
         accessType: movieAccessType(movie),
-        isNew: isRecentlyAdded(movie.createdAt),
+        isNew: isNewMovie(movie.createdAt),
         meta: [movie.genre || null, yearOf(movie), formatDuration(movie.duration)],
         onPress: () => openMovie(movie),
       })),
@@ -558,10 +578,11 @@ export const MoviesHubContent = memo(function MoviesHubContent({ active, scroll,
           header={
             <HubHero
               slides={browseSlides}
-              accessibilityLabel={t.hub.featuredMovies}
+              accessibilityLabel={showRecommendations ? t.hub.youMayLike : t.hub.featuredMovies}
               empty={heroEmpty}
               scrollY={scroll.scrollY}
               paused={!active}
+              pager={showRecommendations ? "pills" : "segments"}
             />
           }
           rows={hasTitles ? shelves : NO_SHELVES}
@@ -688,7 +709,7 @@ const MovieShelfRow = memo(function MovieShelfRow({
             imageUrl: movie.posterUrl ?? movie.coverUrl,
             accessType: movieAccessType(movie),
             rating: shelf.showRating && movie.rating > 0 ? movie.rating : null,
-            isNew: shelf.variant === "poster" && isRecentlyAdded(movie.createdAt),
+            isNew: shelf.variant === "poster" && isNewMovie(movie.createdAt),
             meta: shelf.meta(movie),
             onPress: () => onOpen(movie),
           }),

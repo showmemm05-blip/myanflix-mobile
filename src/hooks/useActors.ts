@@ -1,22 +1,15 @@
 import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import type { ActorCreditScope } from "@/api/actors.api";
 import { actorsService } from "@/services/actors.service";
 import { LIST_PAGE_SIZE, nextPageParam } from "@/hooks/pagination";
 
-/**
- * Actors whose name contains the term — the Search screen's People rail.
- * Enabled from the FIRST character (names are short; a one-letter prefix is
- * already useful), unlike the catalog search's two-character minimum; the
- * caller decides which minimum applies by what it passes. keepPreviousData
- * holds the previous result list on screen between terms so the rail doesn't
- * flash away.
- */
-export function useActorSearch(term: string) {
-  const search = term.trim();
+/** Credited actors for a Media search rail, optionally narrowed to the committed name. */
+export function useActorRail(credits: ActorCreditScope | undefined, term: string) {
+  const search = term.trim() || undefined;
   return useQuery({
-    queryKey: ["actors", "search", search],
-    queryFn: ({ signal }) => actorsService.searchActors({ search, limit: 20 }, { signal }),
-    enabled: search.length >= 1,
-    placeholderData: keepPreviousData,
+    queryKey: ["actors", "rail", credits, search],
+    queryFn: ({ signal }) => actorsService.searchActors({ credits, search, limit: 12 }, { signal }),
+    enabled: !!credits,
     staleTime: 60_000,
   });
 }
@@ -36,7 +29,7 @@ export function useActor(id: string | undefined) {
  * The term is part of it, so a slow "chan" response can only ever resolve into
  * the "chan" cache entry, never over the list the user is now looking at.
  */
-export const actorsInfiniteKey = (search: string) => ["actors", "infinite", search] as const;
+export const actorsInfiniteKey = (search: string, credits?: ActorCreditScope) => ["actors", "infinite", search, credits] as const;
 
 /**
  * The ActorsList screen's endless list — every actor in the catalogue,
@@ -46,16 +39,15 @@ export const actorsInfiniteKey = (search: string) => ["actors", "infinite", sear
  * counts what is actually loaded against the backend total, so a short last
  * page stops the list instead of asking for an empty page forever.
  *
- * Deliberately NOT gated on a minimum length, unlike useActorSearch above: an
- * empty term is the screen's resting state — the whole point of it is that it
- * lists everyone when nothing is typed.
+ * An empty term is the screen's resting state. It lists everyone in the
+ * selected credit scope, or the full catalogue when no scope was supplied.
  */
-export function useActorsInfinite(term: string) {
+export function useActorsInfinite(term: string, credits?: ActorCreditScope) {
   const search = term.trim();
   return useInfiniteQuery({
-    queryKey: actorsInfiniteKey(search),
+    queryKey: actorsInfiniteKey(search, credits),
     queryFn: ({ pageParam, signal }) =>
-      actorsService.searchActors({ search: search || undefined, page: pageParam, limit: LIST_PAGE_SIZE }, { signal }),
+      actorsService.searchActors({ search: search || undefined, credits, page: pageParam, limit: LIST_PAGE_SIZE }, { signal }),
     initialPageParam: 1,
     getNextPageParam: nextPageParam,
     // Holds the previous term's faces on screen while the next term loads, so

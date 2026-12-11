@@ -7,7 +7,6 @@ import { ActorAvatar } from "@/components/common/ActorAvatar";
 import { useLanguage } from "@/localization/LanguageProvider";
 import { theme } from "@/theme";
 
-/** Headshot diameter — a face is recognisable at this size, and eight fit a phone width. */
 const AVATAR_SIZE = 64;
 
 /**
@@ -21,7 +20,6 @@ export interface RailPerson {
   imageUrl: string | null;
 }
 
-/** Module scope — handed to FlatList, whose cells are PureComponents (see ResultsGrid). */
 const keyExtractor = (actor: RailPerson) => actor.id;
 
 interface Props<T extends RailPerson> {
@@ -33,41 +31,30 @@ interface Props<T extends RailPerson> {
    * strictFunctionTypes.
    */
   onPress: (actor: T) => void;
+  onSeeAll?: () => void;
   /** Heading above the row. Defaults to the Search screen's "People". */
   title?: string;
-  /**
-    * Leading accent icon for the heading. `null` turns it off — the movie page
-    * needs that, because every other heading there (Synopsis, Details) draws
-    * SectionHeader's plain rule and a lone icon tile would single this one out.
-    * Omitting the prop keeps the Search screen's "people" icon.
-    */
+  /** Leading icon for the heading. `null` omits it. */
   icon?: ComponentProps<typeof SectionHeader>["icon"] | null;
-  /** Set false inside an already-padded container (the movie page's spine). */
+  /** Set false inside an already-padded container. */
   inset?: boolean;
-  /**
-   * The disc's diameter. Omitted → 64, what the movie and series pages draw;
-   * the Search screen's People section passes the Marquee board's 84.
-   */
+  /** The headshot diameter. */
   avatarSize?: number;
 }
 
 /**
- * A horizontal row of round photos with the name under each; tapping a face
- * opens that person's page. Used in two places: the Search screen's People
- * row above the results (the term matched actors) and the movie page's Cast
- * row. Both get the same disc size and the same cell, so one person looks the
- * same wherever they appear.
+ * A horizontal row of actor photos and names. Tapping a face opens the actor page.
  */
 export function PeopleRail<T extends RailPerson>({
   actors,
   onPress,
+  onSeeAll,
   title,
   icon = "people-outline",
   inset = true,
   avatarSize = AVATAR_SIZE,
 }: Props<T>) {
   const { t } = useLanguage();
-  // A cell is the disc plus a little slack for a name wider than it.
   const cellStyle = useMemo(() => [styles.cell, { width: avatarSize + 16 }], [avatarSize]);
 
   const renderItem = useCallback(
@@ -84,7 +71,14 @@ export function PeopleRail<T extends RailPerson>({
 
   return (
     <View style={styles.section}>
-      <SectionHeader title={title ?? t.search.people} icon={icon ?? undefined} inset={inset} />
+      <SectionHeader
+        title={title ?? t.search.people}
+        icon={icon ?? undefined}
+        inset={inset}
+        onSeeAll={onSeeAll}
+        seeAllLabel={t.common.seeAll}
+        seeAllTone="text"
+      />
       <FlatList
         horizontal
         data={actors}

@@ -40,7 +40,7 @@ const GRID_TOP = 12;
  * The bar's height under the inset before it is measured: the control row,
  * the large title (8 + 40 + 8) and the search block (16 + 48 + 8).
  */
-const BAR_ROWS_ESTIMATE = GLASS_BAR_ROW + 56 + 72;
+const BAR_ROWS_ESTIMATE = GLASS_BAR_ROW + theme.layout.minTouch + 72;
 
 function RowSeparator() {
   return <View style={styles.rowGap} />;
@@ -136,8 +136,9 @@ function PeopleGridSkeleton({ grid }: { grid: PosterGridLayout }) {
  * no held-over results the user is reading, so the shared 400ms behaviour of
  * every other catalogue surface is the right one.
  */
-export function ActorsListScreen({ navigation }: Props) {
+export function ActorsListScreen({ navigation, route }: Props) {
   const { t } = useLanguage();
+  const credits = route.params?.credits;
   // "default" is the three-column browse density — the board's three 110pt
   // cards on a phone.
   const grid = usePosterGrid();
@@ -156,11 +157,10 @@ export function ActorsListScreen({ navigation }: Props) {
   } = useSearchTerm();
 
   // No minimum-length gate of its own (see useActorsInfinite): an empty term is
-  // this screen's resting state — everyone, alphabetically, which is the whole
-  // point of it. `effectiveTerm` already withholds anything shorter than
+  // this screen's resting state. `effectiveTerm` already withholds anything shorter than
   // SEARCH_MIN_LENGTH, so a single typed character lists everyone rather than
   // firing a request that matches half the catalogue.
-  const peopleQuery = useActorsInfinite(effectiveTerm);
+  const peopleQuery = useActorsInfinite(effectiveTerm, credits);
   const people = useMemo(() => flattenPages(peopleQuery.data?.pages), [peopleQuery.data]);
   const isSearching = isDebouncing || (peopleQuery.isFetching && !peopleQuery.isFetchingNextPage);
   const total = peopleQuery.data?.pages[0]?.total;
@@ -302,7 +302,7 @@ export function ActorsListScreen({ navigation }: Props) {
 
       <GlassBarBackground scrollY={glass.scrollY} height={glass.barHeight} blurTarget={glass.blurTarget} />
       <TopBar
-        title={t.search.people}
+        title={credits ? t.search.browseActors : t.search.people}
         large
         floating
         touchThrough
@@ -319,6 +319,7 @@ export function ActorsListScreen({ navigation }: Props) {
             onClear={clearSearch}
             loading={isSearching && searchText.length > 0}
             placeholder={t.search.placeholderPeople}
+            tone="glass"
             accessibilityLabel={t.search.placeholderPeople}
             clearAccessibilityLabel={t.common.clear}
           />

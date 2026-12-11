@@ -19,6 +19,7 @@ import Animated, {
 // Deep import, not the "@expo/vector-icons" root: that barrel statically
 // require()s all 15 icon sets, bundling 19 TTFs (4 MB). Don't "tidy" it back.
 import Ionicons from "@expo/vector-icons/Ionicons";
+import { GlassFace } from "@/components/layout/GlassFace";
 import { BusyDots } from "@/components/ui/BusyDots";
 import { PressableScale } from "@/components/ui/PressableScale";
 import { theme, withAlpha } from "@/theme";
@@ -88,10 +89,10 @@ interface Props {
   anchorRef?: RefObject<ViewInstance | null>;
   /**
    * "default" = the Search hero field (17pt text).
-   * "soft" = the wallet History's filter box (16pt text). Marquee draws both
-   * as the same flat 56pt field; focus shows as a 2pt white ring on either.
+   * "soft" = the wallet History's filter box (16pt text).
+   * "glass" = a capsule matching the app bar's glass controls.
    */
-  tone?: "default" | "soft";
+  tone?: "default" | "soft" | "glass";
   /** Takes the caret (and the keyboard) as soon as it mounts — the search screen opens ready to type. */
   autoFocus?: boolean;
 }
@@ -100,11 +101,8 @@ interface Props {
  * The app's search field — the Search screen's hero field and the wallet
  * History's filter box. Domain-free: every string arrives through props.
  *
- * Focus is animated rather than styled off a `focused` boolean so the ring
- * fades in instead of snapping (instantly under reduce motion). The ring is
- * the field's own 2pt border — present at rest in a transparent white — so
- * focusing never shifts the content by a pixel, and it renders the same on iOS
- * and Android (a coloured shadow would be dropped on Android).
+ * The flat field fades in its focus border without shifting the contents.
+ * The glass field keeps the app bar's glass surface while the caret is active.
  */
 export function SearchField({
   value,
@@ -122,10 +120,10 @@ export function SearchField({
   tone = "default",
   autoFocus,
 }: Props) {
-  const soft = tone === "soft";
-  const inputSize = soft ? SOFT_INPUT_SIZE : INPUT_SIZE;
+  const glass = tone === "glass";
+  const inputSize = tone === "soft" ? SOFT_INPUT_SIZE : INPUT_SIZE;
   const { fontScale } = useWindowDimensions();
-  const height = Math.max(FIELD_HEIGHT, Math.ceil(inputSize * fontScale * MYANMAR_LINE_EM));
+  const height = Math.max(glass ? theme.layout.minTouch : FIELD_HEIGHT, Math.ceil(inputSize * fontScale * MYANMAR_LINE_EM));
   const reduceMotion = useReducedMotion();
   const [focused, setFocused] = useState(false);
   const focus = useSharedValue(0);
@@ -149,13 +147,14 @@ export function SearchField({
 
   return (
     <View ref={anchorRef} style={styles.wrap}>
-      <Animated.View style={[styles.field, { height }, fieldStyle]}>
+      <Animated.View style={[styles.field, { height }, glass ? styles.glassField : fieldStyle]}>
+        {glass && <GlassFace radius={height / 2} />}
         {/* Fixed box: the icon → dots swap must not reflow the input. */}
         <View style={styles.glyph}>
           {loading ? (
             <BusyDots color={theme.colors.textMuted} size={BUSY_DOT} gap={BUSY_GAP} />
           ) : (
-            <Ionicons name="search" size={22} color={live ? theme.colors.text : theme.colors.textMuted} />
+            <Ionicons name="search" size={22} color={glass || live ? theme.colors.text : theme.colors.textMuted} />
           )}
         </View>
 
@@ -166,7 +165,7 @@ export function SearchField({
           value={value}
           onChangeText={onChangeText}
           placeholder={placeholder}
-          placeholderTextColor={theme.colors.textFaint}
+          placeholderTextColor={glass ? theme.colors.textMuted : theme.colors.textFaint}
           selectionColor={theme.colors.primary}
           cursorColor={theme.colors.primary}
           accessibilityLabel={accessibilityLabel}
@@ -230,6 +229,12 @@ const styles = StyleSheet.create({
     // 18pt to the glyph as drawn, less the ring that sits inside the edge.
     paddingLeft: 18 - RING,
     paddingRight: 6 - RING,
+  },
+  glassField: {
+    borderWidth: 0,
+    backgroundColor: "transparent",
+    paddingLeft: 18,
+    paddingRight: 6,
   },
   glyph: { width: 22, height: 22, alignItems: "center", justifyContent: "center" },
   input: {

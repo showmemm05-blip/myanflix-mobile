@@ -1,5 +1,5 @@
-import { useMemo, useState } from "react";
-import { Linking, RefreshControl, StyleSheet, View } from "react-native";
+import { useState } from "react";
+import { Linking, RefreshControl, StyleSheet, View, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Animated, { useAnimatedRef, useScrollOffset } from "react-native-reanimated";
 // Deep import, not the "@expo/vector-icons" root: that barrel statically
@@ -11,8 +11,6 @@ import { useAuth } from "@/hooks/useAuth";
 import { useWallet } from "@/hooks/useWallet";
 import { useSubscriptionStatus } from "@/hooks/useSubscription";
 import { useWithdrawalCodeStatus } from "@/hooks/useWithdrawalCode";
-import { useWatchHistoryInfinite } from "@/hooks/useVideo";
-import { LIST_PAGE_SIZE, flattenPages } from "@/hooks/pagination";
 import { useLanguage } from "@/localization/LanguageProvider";
 import { ThemedText } from "@/components/ui/ThemedText";
 import { Button } from "@/components/ui/Button";
@@ -23,7 +21,6 @@ import { TopBar } from "@/components/layout/TopBar";
 import { GlassBarBackground, GlassTarget, useGlassBar } from "@/components/layout/GlassBar";
 import { ProfileAvatar, ProfileGlow, SettingsGroup, SettingsRow } from "@/components/library/ProfileParts";
 import { ProfileLibrary } from "@/components/library/ProfileLibrary";
-import { useFavoriteTitles, type FavoriteTitle } from "@/components/library/favoriteTitles";
 import { EditProfileSheet } from "@/components/profile/EditProfileSheet";
 import { ChangePasswordSheet } from "@/components/profile/ChangePasswordSheet";
 import { DeleteAccountSheet } from "@/components/profile/DeleteAccountSheet";
@@ -35,7 +32,7 @@ import { LANGUAGE_OPTIONS, LanguageSheet } from "@/components/settings/LanguageS
 import { PRIVACY_POLICY_URL } from "@/utils/websiteLinks";
 import { formatKyat } from "@/utils/currency";
 import { displayNameOf, initials } from "@/utils/format";
-import { theme, withAlpha } from "@/theme";
+import { theme } from "@/theme";
 import type { ProfileStackParamList, RootStackParamList } from "@/navigation/types";
 
 type Props = CompositeScreenProps<
@@ -47,26 +44,18 @@ type Props = CompositeScreenProps<
  * The Profile page — opened from the avatar in the top bars, above the tabs,
  * with a back button (Profile is not a tab; owner, 2026-10-07). It is the
  * first page of the root "Profile" screen's own stack (ProfileStackNavigator).
- * Top to bottom: the profile header (avatar, name, subscription band,
- * balance), the "Your library" group (My List, Watch History, Downloads — the
- * only way to them since the Library tab went), then the settings.
+ * The profile identity and account summary sit above the library shortcuts
+ * and settings.
  */
 export function ProfileOverviewScreen({ navigation }: Props) {
   const { user, logout } = useAuth();
   const { t, language } = useLanguage();
   const insets = useSafeAreaInsets();
+  const { width, fontScale } = useWindowDimensions();
+  const stackedSummary = width < 340 || fontScale > 1.35;
   const walletQuery = useWallet();
   const subscriptionQuery = useSubscriptionStatus();
   const withdrawalCodeQuery = useWithdrawalCodeStatus();
-  /**
-   * The library rows read the SAME queries the Favorites and Watch History
-   * pages use — the same history key and the same by-saved-ID favourite
-   * lookups (useFavoriteTitles) — so "See all" opens them from cache instead
-   * of fetching twice.
-   */
-  const historyQuery = useWatchHistoryInfinite({ limit: LIST_PAGE_SIZE });
-  const historyEntries = useMemo(() => flattenPages(historyQuery.data?.pages), [historyQuery.data]);
-  const favorites = useFavoriteTitles();
   // Presentation-only spinner state for pull-to-refresh.
   const [refreshing, setRefreshing] = useState(false);
   const [editingProfile, setEditingProfile] = useState(false);
@@ -110,24 +99,11 @@ export function ProfileOverviewScreen({ navigation }: Props) {
    */
   const openSubscribe = () => navigation.navigate("Subscribe");
 
-  /**
-   * The library rows push onto Profile's own stack (ProfileStackNavigator
-   * registers the pages and the movie/series pages), so back from any of
-   * them returns to Profile.
-   */
+  // The library shortcuts push onto Profile's own stack.
   const openFavorites = () => navigation.navigate("Favorites");
   const openHistory = () => navigation.navigate("WatchHistory");
   const openDownloads = () => navigation.navigate("OfflineLibrary");
-  const playDownload = (movieId: string) =>
-    navigation.navigate("Player", { movieId, offlineOnly: true });
-  const openTitle = (item: FavoriteTitle) => {
-    if (item.kind === "movie") navigation.navigate("MovieDetails", { movieId: item.id });
-    else navigation.navigate("SeriesDetails", { seriesId: item.id });
-  };
-  // Like the Watch History page: a history title opens its page, which resumes it.
-  const openMovie = (movieId: string) => navigation.navigate("MovieDetails", { movieId });
-
-  /** Pull-to-refresh: the header's figures and both library rows. */
+  /** Pull-to-refresh updates the account summary and withdrawal-code status. */
   const handleRefresh = async () => {
     setRefreshing(true);
     try {
@@ -135,8 +111,6 @@ export function ProfileOverviewScreen({ navigation }: Props) {
         subscriptionQuery.refetch(),
         walletQuery.refetch(),
         withdrawalCodeQuery.refetch(),
-        historyQuery.refetch(),
-        favorites.refetch(),
       ]);
     } finally {
       setRefreshing(false);
@@ -187,16 +161,25 @@ export function ProfileOverviewScreen({ navigation }: Props) {
                   {memberSince}
                 </ThemedText>
               ) : null}
+              <Button
+                title={t.profile.editProfile}
+                onPress={() => setEditingProfile(true)}
+                variant="outline"
+                icon="pencil-outline"
+                style={styles.editProfile}
+                labelLines={2}
+              />
             </View>
           </FadeInView>
 
-          <View style={styles.cards}>
-            {/* The subscription band: Active + its expiry in gold, or a quiet
-                Inactive with the gold Subscribe button. It replaces the old
-                status chip and the separate Subscription stat. */}
-            <View style={[styles.band, isSubscribed ? styles.bandPremium : styles.bandQuiet]}>
+          <View style={[styles.summary, stackedSummary && styles.summaryStacked]}>
+            <View style={[
+              styles.summaryCell,
+              !stackedSummary && styles.summaryHalf,
+              stackedSummary ? styles.summaryDividerBelow : styles.summaryDividerBeside,
+            ]}>
               <View
-                style={styles.bandMain}
+                style={styles.summaryText}
                 accessible
                 accessibilityLabel={[
                   t.wallet.subscriptionStat,
@@ -210,40 +193,37 @@ export function ProfileOverviewScreen({ navigation }: Props) {
                   .filter(Boolean)
                   .join(", ")}
               >
-                <View style={[styles.bandIcon, isSubscribed ? styles.bandIconPremium : styles.bandIconQuiet]}>
+                <View style={styles.summaryLabel}>
                   <Ionicons name="diamond" size={20} color={isSubscribed ? theme.colors.premium : theme.colors.textFaint} />
-                </View>
-                <View style={styles.bandText}>
                   <ThemedText
                     variant="caption"
                     weight="semibold"
-                    color={isSubscribed ? theme.colors.textBody : theme.colors.textMuted}
+                    color={theme.colors.textMuted}
+                    style={styles.summaryLabelText}
                   >
                     {t.wallet.subscriptionStat}
                   </ThemedText>
-                  {subscriptionQuery.isLoading ? (
-                    <Skeleton width={96} height={18} radius="xs" style={styles.bandSkeleton} />
-                  ) : (
-                    <ThemedText variant="section" color={isSubscribed ? theme.colors.premium : theme.colors.text}>
-                      {isSubscribed ? t.subscription.active : t.subscription.inactive}
-                    </ThemedText>
-                  )}
-                  {expiresLine ? (
-                    <ThemedText variant="caption" weight="regular" tabular color={theme.colors.textBody}>
-                      {expiresLine}
-                    </ThemedText>
-                  ) : null}
                 </View>
+                {subscriptionQuery.isLoading ? (
+                  <Skeleton width="65%" height={18} radius="xs" />
+                ) : (
+                  <ThemedText variant="section" color={isSubscribed ? theme.colors.premium : theme.colors.text}>
+                    {isSubscribed ? t.subscription.active : t.subscription.inactive}
+                  </ThemedText>
+                )}
+                {expiresLine ? (
+                  <ThemedText variant="caption" weight="regular" tabular color={theme.colors.textBody}>
+                    {expiresLine}
+                  </ThemedText>
+                ) : null}
               </View>
-              {/* Only once the status is known to be inactive — never a flash of
-                  "Subscribe" while it loads or after it failed to load. When the
-                  row is too narrow (320pt, large text) it wraps under the status. */}
               {subscriptionQuery.data && !subscriptionQuery.data.isActive ? (
                 <Button
                   title={t.subscription.subscribeButton}
                   onPress={openSubscribe}
                   variant="premium"
-                  style={styles.bandButton}
+                  style={styles.subscribeButton}
+                  labelLines={2}
                 />
               ) : null}
             </View>
@@ -268,60 +248,42 @@ export function ProfileOverviewScreen({ navigation }: Props) {
                 })
               }
               accessibilityLabel={t.wallet.balance}
-              style={styles.balance}
+              style={[styles.summaryCell, !stackedSummary && styles.summaryHalf, styles.balance]}
             >
-              <View style={styles.balanceIcon}>
-                <Ionicons name="wallet-outline" size={22} color={theme.colors.finance} />
-              </View>
               <View style={styles.balanceText}>
-                <ThemedText variant="caption" weight="semibold" color={theme.colors.textBody}>
-                  {t.wallet.balance}
-                </ThemedText>
-                <ThemedText variant="title" tabular color={theme.colors.finance} style={styles.balanceAmount}>
+                <View style={styles.summaryLabel}>
+                  <Ionicons name="wallet-outline" size={20} color={theme.colors.finance} />
+                  <ThemedText variant="caption" weight="semibold" color={theme.colors.textMuted} style={styles.summaryLabelText}>
+                    {t.wallet.balance}
+                  </ThemedText>
+                </View>
+                <ThemedText variant="section" tabular color={theme.colors.finance}>
                   {formatKyat(walletQuery.data?.balance ?? user?.balance ?? 0)}
                 </ThemedText>
               </View>
-              <Ionicons name="chevron-forward" size={20} color={theme.colors.textMuted} />
+              <Ionicons name="chevron-forward" size={16} color={theme.colors.textMuted} style={styles.balanceChevron} />
             </PressableScale>
           </View>
 
-          {/* "Your library" (owner, 2026-10-07): the Library tab is gone, so
-              My List, Watch History and Downloads come back here — they left
-              Profile on 2026-10-05 only because the Library tab duplicated
-              them. */}
-          <View style={styles.sectionFirst}>
+          <View style={styles.section}>
             <ProfileLibrary
-              favorites={favorites}
-              history={{
-                entries: historyEntries,
-                total: historyQuery.data?.pages[0]?.total ?? historyEntries.length,
-                isLoading: historyQuery.isLoading,
-                isError: historyQuery.isError,
-                refetch: () => {
-                  void historyQuery.refetch();
-                },
-              }}
               onOpenFavorites={openFavorites}
               onOpenHistory={openHistory}
               onOpenDownloads={openDownloads}
-              onPlayDownload={playDownload}
-              onOpenTitle={openTitle}
-              onOpenMovie={openMovie}
             />
           </View>
 
           {/* Everything the Settings tab used to hold lives here since it was
               removed (owner, 2026-10-01), in the owner's order: Preferences,
               Support, Account. */}
-          <View style={styles.sectionAfterLibrary}>
+          <View style={styles.section}>
             <SettingsGroup title={t.settings.preferences}>
               <SettingsRow
                 icon="globe-outline"
                 label={t.settings.language}
-                subtitle={currentLanguage.label}
-                leadingSubtitle={currentLanguage.flag}
+                value={`${currentLanguage.flag}  ${currentLanguage.label}`}
                 onPress={() => setLanguageOpen(true)}
-                accessibilityLabel={t.settings.language}
+                accessibilityLabel={`${t.settings.language}, ${currentLanguage.label}`}
               />
             </SettingsGroup>
           </View>
@@ -368,12 +330,6 @@ export function ProfileOverviewScreen({ navigation }: Props) {
 
           <View style={styles.section}>
             <SettingsGroup title={t.profile.account}>
-              <SettingsRow
-                icon="person-outline"
-                label={t.profile.editProfile}
-                onPress={() => setEditingProfile(true)}
-                accessibilityLabel={t.profile.editProfile}
-              />
               <SettingsRow
                 icon="lock-closed-outline"
                 label={t.profile.changePassword}
@@ -462,68 +418,34 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: theme.spacing.md,
-    paddingHorizontal: theme.layout.screenPadding,
-    paddingTop: 20,
+    marginHorizontal: theme.layout.screenPadding,
+    marginTop: theme.spacing.md,
+    padding: theme.spacing.md,
+    borderRadius: theme.radius.xl,
+    backgroundColor: theme.colors.surface,
   },
   identityText: { flex: 1, minWidth: 0 },
   memberSince: { marginTop: theme.spacing.xs },
-  cards: { paddingHorizontal: theme.layout.screenPadding, paddingTop: theme.spacing.lg, gap: 10 },
-  band: {
+  editProfile: { alignSelf: "flex-start", maxWidth: "100%", marginTop: theme.spacing.sm },
+  summary: {
     flexDirection: "row",
-    flexWrap: "wrap",
-    alignItems: "center",
-    columnGap: 14,
-    rowGap: 12,
-    minHeight: 92,
-    paddingHorizontal: theme.spacing.md,
-    paddingVertical: 12,
-    borderRadius: 16,
+    marginHorizontal: theme.layout.screenPadding,
+    marginTop: theme.spacing.md,
+    backgroundColor: theme.colors.surface,
+    borderRadius: theme.radius.xl,
   },
-  bandPremium: { backgroundColor: withAlpha(theme.colors.premium, 0.12) },
-  bandQuiet: { backgroundColor: withAlpha(theme.colors.text, 0.06) },
-  bandIcon: { width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center" },
-  bandIconPremium: { backgroundColor: theme.colors.premiumSoft },
-  bandIconQuiet: { backgroundColor: theme.colors.tonalSoft },
-  /** Grows into the row; below ~180pt left over, the Subscribe button wraps underneath. */
-  bandMain: { flexDirection: "row", alignItems: "center", gap: 14, flexGrow: 1, flexShrink: 1, flexBasis: 160 },
-  /**
-   * A token grow: beside the status it takes (almost) none of the spare room
-   * and stays its own size; wrapped onto a line of its own, it is the only
-   * item there and so takes the whole width.
-   */
-  bandButton: { flexGrow: 0.001 },
-  bandText: { flex: 1, minWidth: 0 },
-  bandSkeleton: { marginVertical: 3 },
-  balance: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 14,
-    minHeight: 72,
-    paddingLeft: theme.spacing.md,
-    paddingRight: 12,
-    paddingVertical: 10,
-    borderRadius: 16,
-    backgroundColor: withAlpha(theme.colors.finance, 0.1),
-  },
-  balanceIcon: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: theme.colors.financeSoft,
-  },
-  balanceText: { flex: 1, minWidth: 0 },
-  /** 20pt extra-bold figures. */
-  balanceAmount: { fontSize: 20 },
-  /**
-   * "Your library" starts 36pt under the subscription band and balance — the
-   * break the page has always used before its first section; the groups
-   * after it keep the tighter `section` rhythm.
-   */
-  sectionFirst: { marginTop: 36 },
-  /** Preferences, after the library's last banner: a whole section's break. */
-  sectionAfterLibrary: { marginTop: 36 },
+  summaryStacked: { flexDirection: "column" },
+  summaryCell: { minWidth: 0, padding: theme.spacing.md },
+  summaryHalf: { flex: 1 },
+  summaryDividerBeside: { borderRightWidth: StyleSheet.hairlineWidth, borderColor: theme.colors.border },
+  summaryDividerBelow: { borderBottomWidth: StyleSheet.hairlineWidth, borderColor: theme.colors.border },
+  summaryText: { gap: theme.spacing.xs },
+  summaryLabel: { flexDirection: "row", alignItems: "center", gap: theme.spacing.sm },
+  summaryLabelText: { flexShrink: 1 },
+  subscribeButton: { alignSelf: "flex-start", maxWidth: "100%", marginTop: theme.spacing.sm },
+  balance: { flexDirection: "row", gap: theme.spacing.xs },
+  balanceText: { flex: 1, minWidth: 0, gap: theme.spacing.xs },
+  balanceChevron: { alignSelf: "center" },
   section: { marginTop: theme.spacing.xl },
   logout: { marginTop: theme.spacing.lg, marginHorizontal: theme.layout.screenPadding },
 });

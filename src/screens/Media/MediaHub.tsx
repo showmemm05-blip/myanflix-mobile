@@ -17,7 +17,7 @@ import { MediaSectionCard } from "@/components/hub/MediaSectionCard";
 import { sectionLabel, type MediaSection } from "@/components/hub/mediaSections";
 import { BROWSE_OPTIONS, HISTORY_QUERY, HOME_ROW_LIMIT, NEWEST_MOVIES_QUERY, NEWEST_SERIES_QUERY, continueWatching } from "@/components/home/homeData";
 import { historyStatusLine, percentOf } from "@/components/library/historyFormat";
-import { isRecentlyAdded } from "@/components/movie/mediaItems";
+import { isNewMovie, isRecentlyAdded } from "@/components/movie/mediaItems";
 import { SectionHeader } from "@/components/ui/SectionHeader";
 import { ThemedText } from "@/components/ui/ThemedText";
 import { useBooksInfinite } from "@/hooks/useBooks";
@@ -61,9 +61,10 @@ function sectionLine(
   total: number,
   items: ReadonlyArray<{ createdAt: string | null | undefined }>,
   count: { one: string; many: string },
+  isNew = isRecentlyAdded,
 ): string {
   const countLabel = total === 1 ? count.one : count.many.replace("{n}", formatCount(total));
-  const fresh = items.filter((item) => isRecentlyAdded(item.createdAt)).length;
+  const fresh = items.filter((item) => isNew(item.createdAt)).length;
   if (fresh === 0) return countLabel;
   const more = fresh >= items.length && total > items.length;
   const freshLabel = (more ? t.hub.newCountPlus : t.hub.newCount).replace("{n}", formatCount(fresh));
@@ -124,7 +125,7 @@ export function MediaHubScreen({ navigation }: Props) {
   const moviesLine = useMemo(
     () =>
       moviesPage
-        ? sectionLine(t, moviesPage.total, moviesPage.items, { one: t.library.titlesCountOne, many: t.library.titlesCount })
+        ? sectionLine(t, moviesPage.total, moviesPage.items, { one: t.library.titlesCountOne, many: t.library.titlesCount }, isNewMovie)
         : moviesQuery.isError || moviesQuery.fetchStatus === "paused"
           ? LINE_UNAVAILABLE
           : null,

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef } from "react";
 import { AppState } from "react-native";
 import { useReportWatchProgress } from "@/hooks/useVideo";
+import { useAuthStore } from "@/store/authStore";
+import { useMovieRecommendationActivityStore } from "@/store/movieRecommendationActivityStore";
 
 const REPORT_INTERVAL_MS = 15000;
 
@@ -17,7 +19,12 @@ interface ProgressReport {
   lastPosition: number;
 }
 
-export function useWatchProgressReporter(movieId: string, durationSeconds: number, enabled = true) {
+export function useWatchProgressReporter(
+  movieId: string,
+  durationSeconds: number,
+  enabled = true,
+  downloadedOwner?: string,
+) {
   const { mutate } = useReportWatchProgress();
   const positionRef = useRef(0);
   const isReportingRef = useRef(false);
@@ -55,11 +62,13 @@ export function useWatchProgressReporter(movieId: string, durationSeconds: numbe
 
   const report = useCallback(
     (lastPosition: number) => {
-      if (!enabled || durationSeconds <= 0) return;
+      if (durationSeconds <= 0) return;
       const progress = Math.min(100, (lastPosition / durationSeconds) * 100);
-      send({ movieId, progress, lastPosition });
+      const owner = useAuthStore.getState().user?.id ?? downloadedOwner;
+      if (owner) useMovieRecommendationActivityStore.getState().recordWatch(owner, movieId, progress, lastPosition);
+      if (enabled) send({ movieId, progress, lastPosition });
     },
-    [movieId, durationSeconds, enabled, send],
+    [movieId, durationSeconds, enabled, downloadedOwner, send],
   );
 
   // Always call the latest `report` closure, even from a cleanup function

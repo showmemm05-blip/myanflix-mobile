@@ -67,7 +67,11 @@ export const en = {
   },
   auth: {
     login: {
-      subtitle: "Log in to continue",
+      title: "Welcome back",
+      subtitle: "Sign in with your phone number.",
+      or: "or",
+      continueWithGoogle: "Continue with Google",
+      googleUnavailable: "Google sign-in is coming soon. You can sign in with your phone number.",
     },
     signup: {
       /** Header from the password step on, once the number is known to be new. */
@@ -79,19 +83,10 @@ export const en = {
       continueButton: "Continue",
       validationError: "Please enter a valid phone number.",
       genericError: "Something went wrong. Please try again.",
-      /** Ticket stub. Answers the question a first-timer has: where's Register? */
-      stubNote: "One number covers both signing in and signing up.",
     },
     password: {
-      /*
-       * The hints dropped their `{phone}` token: the identity chip right above
-       * them already shows the number, and repeating it is what pushed the two
-       * long Burmese hints out of the header block. No code change needed —
-       * PhoneAuthFlow's `.replace("{phone}", phone)` is a harmless no-op on a
-       * string that carries no token.
-       */
+      title: "Enter your password",
       newAccountHint: "This number isn't registered yet — create a password to continue.",
-      existingAccountHint: "Enter the password for this number.",
       existingLabel: "Password",
       createLabel: "Create a password",
       confirmLabel: "Confirm password",
@@ -931,6 +926,7 @@ export const en = {
     /** Three surfaces, one word: the actor rail's heading, the People button
         in the results header, and the title of the actors list it opens. */
     people: "People",
+    browseActors: "Actors",
     /** The same button on the BOOKS tab, and the title of the list it opens —
         a book has an author, not a cast. */
     authors: "Authors",
@@ -1064,6 +1060,7 @@ export const en = {
   hub: {
     /** The hero carousel's spoken name. */
     featuredMovies: "Featured movies",
+    youMayLike: "You May Like",
     /** The kicker on a featured title that is not NEW. */
     featured: "Featured",
     /** Spoken with a slide's first line: "Featured movies, 2 of 5". */

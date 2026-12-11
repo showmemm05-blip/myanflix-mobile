@@ -13,6 +13,7 @@ import {
   type ViewInstance,
 } from "react-native";
 import { useAnimatedRef } from "react-native-reanimated";
+import { useQueryClient } from "@tanstack/react-query";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { useNavigationState, type CompositeScreenProps } from "@react-navigation/native";
 import type { BottomTabScreenProps } from "@react-navigation/bottom-tabs";
@@ -61,9 +62,10 @@ import { ResultsGrid } from "@/components/search/ResultsGrid";
 import { ResultsRegion } from "@/components/search/ResultsRegion";
 import { IdleSkeleton, ResultsSkeleton } from "@/components/search/ResultsSkeleton";
 import { useMovies, useMoviesInfinite } from "@/hooks/useMovies";
+import { movieRecommendationsKey } from "@/hooks/useMovieRecommendations";
 import { useCategories } from "@/hooks/useCategories";
 import { useSeriesList, useSeriesInfinite } from "@/hooks/useSeries";
-import { useActorSearch } from "@/hooks/useActors";
+import { useActorRail } from "@/hooks/useActors";
 import { useBooksInfinite, useBooksList } from "@/hooks/useBooks";
 import { useSubscriptionStatus } from "@/hooks/useSubscription";
 import { useDockClearance } from "@/hooks/useDockClearance";
@@ -71,6 +73,7 @@ import { BookCard } from "@/components/books/BookCard";
 import { useAuthStore } from "@/store/authStore";
 import { useSearchFiltersStore } from "@/store/searchFiltersStore";
 import { useRecentSearchesStore } from "@/store/recentSearchesStore";
+import { recordMovieSearchSelection } from "@/store/movieRecommendationActivityStore";
 import type { Book } from "@/types/book";
 import { SEARCH_MIN_LENGTH } from "@/hooks/useSearchTerm";
 import { useLanguage } from "@/localization/LanguageProvider";
@@ -118,7 +121,7 @@ const BODY_TOP = 24;
  * The floating bar's height under the inset before it is measured: the
  * control row, the field row (8 + 48) and the pill strip (12 + 40).
  */
-const BAR_ROWS_ESTIMATE = GLASS_BAR_ROW + 56 + 52;
+const BAR_ROWS_ESTIMATE = GLASS_BAR_ROW + theme.layout.minTouch + 52;
 const BODY_TOP_UNDER_FILTERS = 8;
 /** Between the count row and the first row of posters. */
 const HEADER_TO_GRID = 14;
@@ -468,21 +471,25 @@ export function SearchScreen({ navigation, route }: Props) {
     { enabled: hasTerm },
   );
   const movies = useMemo(() => moviesQuery.data?.pages.flatMap((page) => page.items) ?? [], [moviesQuery.data]);
+  const queryClient = useQueryClient();
+  const firstMovieSearchPage = moviesQuery.isPlaceholderData ? undefined : moviesQuery.data?.pages[0];
+  useEffect(() => {
+    if (!isAuthenticated || !committedTerm || !firstMovieSearchPage) return;
+    void queryClient.invalidateQueries({ queryKey: movieRecommendationsKey, refetchType: "none" });
+  }, [isAuthenticated, committedTerm, firstMovieSearchPage, queryClient]);
+  useEffect(() => {
+    if (!committedTerm || moviesQuery.isPlaceholderData || resultsTab !== "movies") return;
+    const term = committedTerm.trim().toLowerCase();
+    const exact = movies.find((movie) => movie.title.trim().toLowerCase() === term);
+    if (exact) recordMovieSearchSelection(exact.id);
+  }, [committedTerm, movies, moviesQuery.isPlaceholderData, resultsTab]);
   const series = useMemo(() => seriesQuery.data?.pages.flatMap((page) => page.items) ?? [], [seriesQuery.data]);
 
-  /**
-   * The people the term matches — the rail of faces above the results. The
-   * hook fires from one character (names are short), so the screen applies
-   * the catalogue's own minimum here: below it the query is disabled AND the
-   * list is forced empty, because keepPreviousData would otherwise hold the
-   * last term's faces over an empty field. Committed term only — typing must
-   * not move the rail either. Gated on the scope as well: the rail renders
-   * ONLY on Movies, so asking /actors from Series or Books would be a
-   * request whose answer nothing could display.
-   */
-  const peopleTerm = resultsTab === "movies" && committedTerm.length >= SEARCH_MIN_LENGTH ? committedTerm : "";
-  const actorsQuery = useActorSearch(peopleTerm);
-  const actors = useMemo(() => (peopleTerm ? (actorsQuery.data?.items ?? []) : []), [peopleTerm, actorsQuery.data]);
+  // Browse credited actors before searching. Once a term is committed, the
+  // same rail shows matching names in the current catalogue.
+  const actorCredits = tab === "movies" || tab === "series" ? tab : undefined;
+  const actorsQuery = useActorRail(actorCredits, committedTerm);
+  const actors = actorsQuery.data?.items;
 
   // Books are searched exactly like movies and series — same term, same grid.
   // PAGE_SIZE, like the two grids above: `limit` is part of the cache key.
@@ -592,11 +599,12 @@ export function SearchScreen({ navigation, route }: Props) {
     [navigation, resultsTab, committedTerm],
   );
   /**
-   * The names pill's two destinations — the actors list and its books twin.
-   * Neither takes params: both screens carry their own search field, and this
-   * screen's term is a question about the catalogue, not about the people.
+   * The actor list keeps the current credit scope and has its own name search.
    */
-  const openPeople = useCallback(() => navigation.navigate("ActorsList"), [navigation]);
+  const openPeople = useCallback(
+    () => navigation.navigate("ActorsList", actorCredits ? { credits: actorCredits } : undefined),
+    [navigation, actorCredits],
+  );
   const openAuthors = useCallback(() => navigation.navigate("AuthorsList"), [navigation]);
   /** The filter row's Clear and the no-results Reset — the VISIBLE results' filters only. */
   const clearTabFilters = useCallback(() => {
@@ -848,6 +856,7 @@ export function SearchScreen({ navigation, route }: Props) {
   const selectSuggestion = useCallback(
     (movie: Movie) => {
       dismissAndRemember();
+      recordMovieSearchSelection(movie.id);
       goToMovieDetails(movie);
     },
     [dismissAndRemember, goToMovieDetails],
@@ -887,6 +896,7 @@ export function SearchScreen({ navigation, route }: Props) {
   const openMovieResult = useCallback(
     (movie: Movie) => {
       rememberCommittedSearch();
+      recordMovieSearchSelection(movie.id);
       goToMovieDetails(movie);
     },
     [rememberCommittedSearch, goToMovieDetails],
@@ -898,16 +908,19 @@ export function SearchScreen({ navigation, route }: Props) {
     },
     [rememberCommittedSearch, goToSeriesDetails],
   );
-  // The results grid wears the crimson NEW tab on titles added in the last
-  // NEW_TITLE_WINDOW_DAYS — Browse's, CategoryDetail's and the hubs' rule
-  // (isRecentlyAdded on createdAt), never a guess. Books results are left
-  // as they are: no book grid anywhere marks NEW (the Books hub stamps it
-  // only on its hero and "New on the shelf"), and BookCard draws no tab.
+  const watchMovieResult = useCallback(
+    (movie: Movie) => {
+      rememberCommittedSearch();
+      recordMovieSearchSelection(movie.id);
+      watchMovie(movie);
+    },
+    [rememberCommittedSearch, watchMovie],
+  );
   const renderMovieItem = useCallback(
     ({ item }: ListRenderItemInfo<Movie>) => (
-      <MoviePosterCell movie={item} width={grid.cellWidth} onPress={openMovieResult} onWatch={watchMovie} markNew />
+      <MoviePosterCell movie={item} width={grid.cellWidth} onPress={openMovieResult} onWatch={watchMovieResult} markNew />
     ),
-    [grid.cellWidth, openMovieResult, watchMovie],
+    [grid.cellWidth, openMovieResult, watchMovieResult],
   );
   const renderSeriesItem = useCallback(
     ({ item }: ListRenderItemInfo<SeriesListItem>) => (
@@ -1130,32 +1143,37 @@ export function SearchScreen({ navigation, route }: Props) {
     [locked, hasTerm, t, committedTerm, searchEverything],
   );
 
-  /**
-   * The faces section, or nothing — the Marquee board's 84pt discs. One
-   * element, memoized, used in the Movies grid header (and that tab's
-   * "people but no movies" fallback). Committed state only.
-   */
+  /** Shared by the discovery view and the title results. */
   const peopleRail = useMemo(
     () =>
-      actors.length > 0 ? <PeopleRail actors={actors} onPress={goToActorDetails} icon={null} avatarSize={84} /> : null,
-    [actors, goToActorDetails],
+      actors?.length ? (
+        <PeopleRail
+          actors={actors}
+          onPress={goToActorDetails}
+          onSeeAll={hasTerm ? undefined : openPeople}
+          title={t.search.browseActors}
+          icon={null}
+          avatarSize={84}
+        />
+      ) : null,
+    [actors, goToActorDetails, hasTerm, openPeople, t.search.browseActors],
   );
 
   /**
    * The results grid's header. Memoized so a keystroke re-renders NOTHING
-   * below the field — every value it reads is committed state. Order: people
-   * (Movies) — the count row. A LOCKED search already says the number in its
+   * below the field — every value it reads is committed state. Actors sit
+   * above the count row. A LOCKED search already says the number in its
    * scope line ("In Movies · 7 results"), so its row keeps only the pills:
    * the board has the count once.
    */
   const listHeader = useMemo(
     () => (
       <View style={[styles.listHeader, { paddingTop: bodyTop }]}>
-        {resultsTab === "movies" && peopleRail ? <View style={styles.headerSection}>{peopleRail}</View> : null}
+        {peopleRail ? <View style={styles.headerSection}>{peopleRail}</View> : null}
         <SearchResultsHeader countLabel={locked ? undefined : countLabel} filter={filterControl} people={peopleControl} />
       </View>
     ),
-    [bodyTop, resultsTab, peopleRail, locked, countLabel, filterControl, peopleControl],
+    [bodyTop, peopleRail, locked, countLabel, filterControl, peopleControl],
   );
 
   /**
@@ -1199,6 +1217,27 @@ export function SearchScreen({ navigation, route }: Props) {
     () => ({ paddingTop: glass.barHeight, paddingBottom: dockClearance }),
     [glass.barHeight, dockClearance],
   );
+  const noTitleResults = peopleRail ? (
+    <>
+      <ScrollView
+        ref={headerOnlyScrollRef}
+        scrollEventThrottle={16}
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={scrollBottom}
+        keyboardDismissMode="on-drag"
+        keyboardShouldPersistTaps="handled"
+      >
+        {listHeader}
+        {everythingLink}
+      </ScrollView>
+      <GlassScrollFeed scrollRef={headerOnlyScrollRef} scrollY={glass.scrollY} />
+    </>
+  ) : (
+    <View style={underBar}>
+      <EmptyState {...emptyResultProps} icon="search-outline" fill={!everythingLink} />
+      {everythingLink}
+    </View>
+  );
   /** Before a search: 24pt under the bar's pills, clear of the dock. */
   const idleScrollContent = useMemo(
     () => ({ paddingTop: glass.barHeight + BODY_TOP, paddingBottom: dockClearance }),
@@ -1223,12 +1262,13 @@ export function SearchScreen({ navigation, route }: Props) {
       : idleScope === "series"
         ? seriesRailQuery.isError && !seriesRailQuery.data
         : isAuthenticated && bookShelfQuery.isError && !bookShelfQuery.data;
-  const idleRefreshing =
+  const idleTitlesRefreshing =
     idleScope === "movies"
       ? railsQuery.isRefetching || (!locked && trendingQuery.isRefetching)
       : idleScope === "series"
         ? seriesRailQuery.isRefetching
         : bookShelfQuery.isRefetching;
+  const idleRefreshing = idleTitlesRefreshing || (!!actorCredits && actorsQuery.isRefetching);
   /**
    * Retry and pull-to-refresh before a search: the scope's own requests.
    * The guards are load-bearing, not caution: refetch() ignores `enabled`,
@@ -1236,6 +1276,7 @@ export function SearchScreen({ navigation, route }: Props) {
    * screen — and a guest's /books request, the one the gate exists to avoid.
    */
   const refetchIdle = useCallback(() => {
+    if (actorCredits) void actorsQuery.refetch();
     if (idleScope === "movies") {
       void railsQuery.refetch();
       if (!locked) void trendingQuery.refetch();
@@ -1245,6 +1286,8 @@ export function SearchScreen({ navigation, route }: Props) {
       void bookShelfQuery.refetch();
     }
   }, [
+    actorCredits,
+    actorsQuery.refetch,
     idleScope,
     isAuthenticated,
     locked,
@@ -1279,6 +1322,7 @@ export function SearchScreen({ navigation, route }: Props) {
         }
       >
         {recentsBlock}
+        {peopleRail}
 
         {idleScope === "books" && !isAuthenticated ? (
           /* Before any query state is read: with the shelf gated off, a guest's
@@ -1484,31 +1528,7 @@ export function SearchScreen({ navigation, route }: Props) {
               />
             </View>
           ) : movies.length === 0 ? (
-            peopleRail ? (
-              /* The term matched people but no titles: the faces ARE the result,
-                 so show the header the grid would carry (People section, then
-                 the honest "0 results" row) in place of the no-results block. */
-              <>
-                <ScrollView
-                  ref={headerOnlyScrollRef}
-                  scrollEventThrottle={16}
-                  showsVerticalScrollIndicator={false}
-                  contentContainerStyle={scrollBottom}
-                  keyboardDismissMode="on-drag"
-                  keyboardShouldPersistTaps="handled"
-                >
-                  {listHeader}
-                  {everythingLink}
-                </ScrollView>
-                <GlassScrollFeed scrollRef={headerOnlyScrollRef} scrollY={glass.scrollY} />
-              </>
-            ) : (
-              <View style={underBar}>
-                {/* Locked: not centred — the block sits under the bar with its link right under it. */}
-                <EmptyState {...emptyResultProps} icon="search-outline" fill={!everythingLink} />
-                {everythingLink}
-              </View>
-            )
+            noTitleResults
           ) : (
             <ResultsRegion termKey={`movies:${committedTerm}`} stale={resultsStale}>
               <ResultsGrid
@@ -1545,10 +1565,7 @@ export function SearchScreen({ navigation, route }: Props) {
             />
           </View>
         ) : series.length === 0 ? (
-          <View style={underBar}>
-            <EmptyState {...emptyResultProps} icon="search-outline" fill={!everythingLink} />
-            {everythingLink}
-          </View>
+          noTitleResults
         ) : (
           <ResultsRegion termKey={`series:${committedTerm}`} stale={resultsStale}>
             <ResultsGrid
@@ -1582,7 +1599,7 @@ export function SearchScreen({ navigation, route }: Props) {
         touchThrough
         onLayout={glass.onBarLayout}
         heading={t.nav.media}
-        trailing={<AppBarAction icon="search" selected onPress={focusField} accessibilityLabel={t.browse.searchA11y} />}
+        trailing={<AppBarAction icon="search" onPress={focusField} accessibilityLabel={t.browse.searchA11y} />}
       >
         <View style={styles.fieldRow}>
           <AppBarAction
@@ -1608,6 +1625,7 @@ export function SearchScreen({ navigation, route }: Props) {
               onSubmit={commitSearch}
               onClear={clearSearch}
               placeholder={searchPlaceholder}
+              tone="glass"
               accessibilityLabel={t.search.fieldLabel}
               clearAccessibilityLabel={t.search.clearField}
             />

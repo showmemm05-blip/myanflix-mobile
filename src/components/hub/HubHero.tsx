@@ -19,6 +19,8 @@ import { LinearGradient } from "expo-linear-gradient";
 import { useIsFocused } from "@react-navigation/native";
 import Animated, {
   Easing,
+  LinearTransition,
+  ReduceMotion,
   cancelAnimation,
   runOnJS,
   useAnimatedReaction,
@@ -139,7 +141,7 @@ export interface HubHeroSlide {
    * no-image cover.
    */
   imageUrl: string | null;
-  /** The crimson NEW tag (createdAt within NEW_TITLE_WINDOW_DAYS — never a guess). */
+  /** The crimson NEW tag, based on the catalogue date and the media type's window. */
   isNew?: boolean;
   /** PREMIUM (gold) / FREE (green). Omit for content with no access model (books). */
   accessType?: AccessType | null;
@@ -147,6 +149,8 @@ export interface HubHeroSlide {
   tags?: string[];
   /** The quiet line after the tags ("Recently added", "Featured", a category). Callers should always give one. */
   kicker?: string | null;
+  /** Places See All beside the kicker in a row above the title. */
+  onSeeAll?: () => void;
   /** > 0 draws the gold star and the value first in the meta row. */
   rating?: number | null;
   /** A leading meta item with its own glyph (books: the person glyph + the author). */
@@ -227,10 +231,11 @@ interface Props {
   paused?: boolean;
   /**
    * "segments" (default): the story pager laid over the slide's foot.
+   * "pills": centered dots with an expanding active pill in the same space.
    * "dots": 44pt controls on Home's artwork. A counter and arrows take over
-   * when the dots don't fit. Both modes share the same carousel and clock.
+   * when the dots don't fit. All modes share the same carousel and clock.
    */
-  pager?: "segments" | "dots";
+  pager?: "segments" | "dots" | "pills";
 }
 
 /** Boards: each slide holds 7s while its segment fills crimson. */
@@ -238,6 +243,7 @@ export const HUB_SLIDE_MS = 7000;
 /** The pager's segments are 44pt touch targets (Series/Books boards) around a 3pt bar. */
 const PAGER_TARGET = theme.layout.minTouch;
 const PAGER_BOTTOM = 16;
+const PILL_TRANSITION = LinearTransition.duration(180).reduceMotion(ReduceMotion.System);
 /** Copy ends this far above the slide's foot: the pager row plus a little air. */
 const PAGER_RESERVE = PAGER_BOTTOM + PAGER_TARGET + 6;
 /** No pager: the copy sits where the board puts it, 26pt off the foot. */
@@ -484,6 +490,12 @@ export function HubHero({
   const cardTopReserve = CARD_TOP_RESERVE * Math.min(fontScale, TITLE_MAX_SCALE);
   const topReserve = card ? (adCard ? AD_CARD_TOP_RESERVE : cardTopReserve) : chromeHeight + HUB_TOP_GAP;
   const topScrimHeight = card ? TOP_SCRIM_TAIL : chromeHeight + TOP_SCRIM_TAIL;
+  const dots = pager === "dots";
+  const pills = pager === "pills";
+  const inlineDots = card && dots && count > 1;
+  const bottomReserve = count > 1 && !dots
+    ? PAGER_RESERVE
+    : inlineDots && startPager ? PAGER_TARGET + 5 : card ? CARD_BOTTOM_RESERVE : NO_PAGER_RESERVE;
 
   /*
    * Every slide is as tall as the tallest one. The paged row usually
@@ -493,7 +505,7 @@ export function HubHero({
    * height, the slide set), so it cannot oscillate; a new key starts over
    * from the board's height.
    */
-  const measureKey = `${width}|${minHeight}|${fontScale}|${language}|${topReserve}|${slides.map((s) => s.key).join(",")}`;
+  const measureKey = `${width}|${minHeight}|${fontScale}|${language}|${topReserve}|${bottomReserve}|${slides.map((s) => s.key).join(",")}`;
   const [tallest, setTallest] = useState({ key: measureKey, height: 0 });
   const measuredTallest = tallest.key === measureKey ? tallest.height : 0;
   const onSlideLayout = useCallback(
@@ -524,17 +536,12 @@ export function HubHero({
 
   /** Two buttons and a square side by side stop fitting on a narrow phone or at large text. */
   const stacked = width < (card ? 324 : 360) || fontScale >= 1.3;
-  const dots = pager === "dots";
-  const inlineDots = card && dots && count > 1;
   const cardDotWidth = adCard ? width - 24 : width * (bookCard ? 0.6 : 0.44);
-  const dotWidth = card ? cardDotWidth : width - theme.layout.screenPadding * 2 - PAGER_TARGET * 2;
+  const dotWidth = card ? cardDotWidth : width - theme.layout.screenPadding * 2 - (pills ? 0 : PAGER_TARGET * 2);
   const dotsFit = count * PAGER_TARGET <= dotWidth;
   const movieTitleReserve = inlineDots && !startPager
     ? (dotsFit ? count * PAGER_TARGET : PAGER_TARGET * 2 + DOT_COUNTER_WIDTH)
     : 0;
-  const bottomReserve = count > 1 && !dots
-    ? PAGER_RESERVE
-    : inlineDots && startPager ? PAGER_TARGET + 5 : card ? CARD_BOTTOM_RESERVE : NO_PAGER_RESERVE;
   const slideHeight = Math.max(minHeight, measuredTallest);
 
   return (
@@ -585,12 +592,12 @@ export function HubHero({
         {card && <View pointerEvents="none" style={styles.cardOutline} />}
       </View>
 
-      {count > 1 && dots && (
+      {count > 1 && (dots || pills) && (
         <DotsPager
           count={count}
           current={current}
-          placement={card ? (startPager ? "start" : "end") : undefined}
-          activeColor={bookCard ? "#D3ECCE" : adCard ? theme.colors.text : undefined}
+          placement={pills ? "foot" : card ? (startPager ? "start" : "end") : undefined}
+          activeColor={pills ? theme.colors.primary : bookCard ? "#D3ECCE" : adCard ? theme.colors.text : undefined}
           fits={dotsFit}
           labels={slides.map((slide, i) => slideLabel(t, i, count, slide.title))}
           onPick={goTo}
@@ -599,7 +606,7 @@ export function HubHero({
         />
       )}
 
-      {count > 1 && !dots && (
+      {count > 1 && pager === "segments" && (
         <View style={styles.pager}>
           {slides.map((slide, i) => (
             <PagerSegment
@@ -734,11 +741,12 @@ const HeroSlide = memo(function HeroSlide({
   const accessLabel = slide.accessType ? (slide.accessType === "FREE" ? t.movie.free : t.movie.premium) : null;
   const tags = slide.tags ?? [];
   const badge = slide.badge ?? null;
-  const hasTagRow = !!badge || !!slide.isNew || !!slide.accessType || tags.length > 0 || !!slide.kicker;
+  const tagKicker = slide.onSeeAll ? null : slide.kicker;
+  const hasTagRow = !!badge || !!slide.isNew || !!slide.accessType || tags.length > 0 || !!tagKicker;
   // The carousel's name and "n of total" ride on the first thing a screen
   // reader meets in the slide — the tag row, or the title when there is none.
   const lead = count > 1 ? `${carouselLabel}, ${position}` : carouselLabel;
-  const tagRowLabel = [lead, badge?.label ?? null, slide.isNew ? t.movie.newBadge : null, accessLabel, ...tags, slide.kicker ?? null]
+  const tagRowLabel = [lead, badge?.label ?? null, slide.isNew ? t.movie.newBadge : null, accessLabel, ...tags, tagKicker]
     .filter(Boolean)
     .join(", ");
   const imageUrl = slide.imageUrl;
@@ -778,7 +786,7 @@ const HeroSlide = memo(function HeroSlide({
   const foot = cover ? COVER_FOOT : card ? HOME_MOVIE_FOOT : POSTER_FOOT;
   const myanmarTitle = hasMyanmar(slide.title);
   const opensPoster = !cover && !!(slide.onOpen || slide.onOpenMovie);
-  const hasActions = !!(slide.primary || slide.secondary || slide.info);
+  const hasActions = !!(slide.primary || slide.secondary || slide.info || slide.onSeeAll);
   const opensBehindActions = opensPoster && hasActions;
   const openLabel = `${t.hub.moreAbout.replace("{title}", slide.title)}, ${tagRowLabel}`;
   const slideFrame = {
@@ -884,14 +892,37 @@ const HeroSlide = memo(function HeroSlide({
                     </ThemedText>
                   </View>
                 ))}
-                {slide.kicker ? (
+                {tagKicker ? (
                   <ThemedText variant="caption" weight="semibold" color={theme.colors.textBody} style={styles.kicker}>
-                    {slide.kicker}
+                    {tagKicker}
                   </ThemedText>
                 ) : null}
               </View>
             )}
+          </View>
 
+          {slide.onSeeAll && (
+            <View style={styles.kickerRow} pointerEvents="box-none">
+              <View style={styles.kickerHeading} pointerEvents="none">
+                <ThemedText variant="label" weight="bold" color={theme.colors.text}>
+                  {slide.kicker}
+                </ThemedText>
+              </View>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`${carouselLabel}, ${t.common.seeAll}`}
+                onPress={slide.onSeeAll}
+                style={({ pressed }) => [styles.seeAll, pressed && styles.pressedStill]}
+              >
+                <ThemedText variant="caption" weight="semibold" color={theme.colors.text} style={styles.seeAllLabel}>
+                  {t.common.seeAll}
+                </ThemedText>
+                <Ionicons name="chevron-forward" size={15} color={theme.colors.text} />
+              </Pressable>
+            </View>
+          )}
+
+          <View pointerEvents={opensBehindActions ? "none" : undefined}>
             <ThemedText
               weight="black"
               accessibilityRole="header"
@@ -905,7 +936,7 @@ const HeroSlide = memo(function HeroSlide({
                 (movieCard || bookCard) && !myanmarTitle && styles.spotlightTitleLatin,
                 adCard && !myanmarTitle && styles.adTitleLatin,
                 cover && styles.centerText,
-                !hasTagRow && styles.titleFirst,
+                (!hasTagRow || slide.onSeeAll) && styles.titleFirst,
               ]}
             >
               {slide.title}
@@ -1095,7 +1126,7 @@ function DotsPager({
 }: {
   count: number;
   current: number;
-  placement?: "start" | "end";
+  placement?: "start" | "end" | "foot";
   activeColor?: string;
   fits: boolean;
   labels: string[];
@@ -1105,13 +1136,17 @@ function DotsPager({
 }) {
   const { t } = useLanguage();
   const showArrows = !placement || !fits;
+  const expandingPill = placement === "foot";
   return (
-    <View style={[
-      styles.dotsRow,
-      placement && styles.cardPager,
-      placement === "start" && styles.cardPagerStart,
-      placement === "end" && styles.cardPagerEnd,
-    ]}>
+    <View
+      pointerEvents={expandingPill ? "box-none" : undefined}
+      style={[
+        styles.dotsRow,
+        expandingPill ? [styles.pager, styles.pillPager] : placement && styles.cardPager,
+        placement === "start" && styles.cardPagerStart,
+        placement === "end" && styles.cardPagerEnd,
+      ]}
+    >
       {showArrows && (
         <Pressable
           onPress={onPrevious}
@@ -1133,11 +1168,15 @@ function DotsPager({
             accessibilityState={{ selected: i === current }}
             style={styles.dotTarget}
           >
-            <View style={[
-              styles.dot,
-              i === current && styles.dotActive,
-              i === current && activeColor && { backgroundColor: activeColor },
-            ]} />
+            <Animated.View
+              layout={expandingPill ? PILL_TRANSITION : undefined}
+              style={[
+                styles.dot,
+                expandingPill && styles.pillDot,
+                i === current && styles.dotActive,
+                i === current && activeColor && { backgroundColor: activeColor },
+              ]}
+            />
           </Pressable>
         ))
       ) : (
@@ -1356,6 +1395,16 @@ const styles = StyleSheet.create({
   tagNew: { backgroundColor: theme.colors.primary },
   tagNeutral: { backgroundColor: theme.colors.tonalStrong },
   kicker: { flexShrink: 1 },
+  kickerRow: { flexDirection: "row", alignItems: "center", gap: theme.spacing.sm },
+  kickerHeading: { flex: 1 },
+  seeAll: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: theme.spacing.xs,
+    minHeight: theme.layout.minTouch,
+    maxWidth: "50%",
+  },
+  seeAllLabel: { flexShrink: 1, textAlign: "right" },
   title: { marginTop: 10, fontSize: TITLE_SIZE },
   titleFirst: { marginTop: 0 },
   titleLatin: { lineHeight: TITLE_LINE, letterSpacing: -1.4 },
@@ -1417,6 +1466,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     gap: 6,
   },
+  pillPager: { marginTop: 0, gap: 0 },
   segment: { flex: 1, height: PAGER_TARGET, justifyContent: "center" },
   /** Home's promo badge — the board's 24pt chip, radius 6. */
   badge: {
@@ -1445,6 +1495,7 @@ const styles = StyleSheet.create({
   },
   dotTarget: { width: PAGER_TARGET, height: PAGER_TARGET, alignItems: "center", justifyContent: "center" },
   dot: { width: 7, height: 7, borderRadius: 4, backgroundColor: "#DEC9D38F" },
+  pillDot: { backgroundColor: withAlpha(theme.colors.text, 0.4) },
   dotActive: { width: 24, backgroundColor: "#FF7381" },
   dotsCounter: { width: DOT_COUNTER_WIDTH, textAlign: "center" },
   segmentTrack: { height: 3, borderRadius: 2, overflow: "hidden", backgroundColor: theme.colors.track },

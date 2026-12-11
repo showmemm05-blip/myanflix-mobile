@@ -11,7 +11,7 @@ import { PressableScale } from "@/components/ui/PressableScale";
 import { ThemedText } from "@/components/ui/ThemedText";
 import { Skeleton } from "@/components/common/Skeleton";
 import { HubFallbackArt } from "@/components/hub/HubFallbackArt";
-import { isRecentlyAdded } from "@/components/movie/mediaItems";
+import { isNewMovie, isRecentlyAdded } from "@/components/movie/mediaItems";
 import { useIsInWatchlist, useToggleWatchlist } from "@/hooks/useWatchlist";
 import { useLanguage } from "@/localization/LanguageProvider";
 import type { TranslationShape } from "@/localization/translations";
@@ -193,7 +193,7 @@ interface MovieCellProps {
   drawnFallback?: boolean;
   /**
    * Stamps the crimson NEW tab on a movie added in the last
-   * NEW_TITLE_WINDOW_DAYS (isRecentlyAdded on `createdAt` — Browse's,
+   * NEW_MOVIE_WINDOW_DAYS (isNewMovie on `createdAt` — Browse's,
    * CategoryDetail's and the hubs' rule) and says "New" in the label. Off by
    * default; the search screen's results grid opts in.
    */
@@ -218,7 +218,7 @@ export const MoviePosterCell = memo(function MoviePosterCell({
   markNew = false,
 }: MovieCellProps) {
   const { t } = useLanguage();
-  const isNew = markNew && isRecentlyAdded(movie.createdAt);
+  const isNew = markNew && isNewMovie(movie.createdAt);
   const inWatchlist = useIsInWatchlist(movie.id);
   const toggleWatchlist = useToggleWatchlist();
 

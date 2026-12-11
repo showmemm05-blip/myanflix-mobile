@@ -13,6 +13,13 @@ export const moviesApi = {
     return apiClient.get<PaginatedResponse<BackendMovie>>("/movies", { params: csvParams(query), ...options });
   },
 
+  getRecommendations(page: number, limit: number, options: RequestSignalOptions = {}) {
+    return apiClient.get<PaginatedResponse<BackendMovie>>("/movies/recommendations", {
+      params: { page, limit },
+      ...options,
+    });
+  },
+
   /** DB-derived filter vocabulary — empty facets hide their controls. */
   getFacets(options: RequestSignalOptions = {}) {
     return apiClient.get<MovieFacets>("/movies/facets", options);

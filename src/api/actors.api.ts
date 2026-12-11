@@ -21,9 +21,12 @@ export interface ActorListItem {
   updatedAt: string;
 }
 
+export type ActorCreditScope = "movies" | "series";
+
 export interface ActorQuery {
   /** Name contains, case-insensitive. */
   search?: string;
+  credits?: ActorCreditScope;
   page?: number;
   limit?: number;
 }

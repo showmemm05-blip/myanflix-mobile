@@ -3,7 +3,7 @@ import { StyleSheet, type StyleProp, type ViewStyle } from "react-native";
 import { HubRow, type HubRowItem, type HubRowVariant } from "@/components/hub/HubRow";
 import { HUB_SECTION_GAP } from "@/components/hub/hubLayout";
 import { SectionHeader } from "@/components/ui/SectionHeader";
-import { isRecentlyAdded } from "@/components/movie/mediaItems";
+import { isNewMovie, isRecentlyAdded } from "@/components/movie/mediaItems";
 import {
   BROWSE_OPTIONS,
   HISTORY_QUERY,
@@ -49,7 +49,7 @@ function rowStyle(first: boolean | undefined): StyleProp<ViewStyle> {
 /* Recently added / New series — cut from the hero's pages              */
 /* ------------------------------------------------------------------ */
 
-/** The newest movies, wide, with the NEW tab for the last 14 days (the first page the hero already holds). */
+/** The newest movies, with the movie NEW tab (the first page the hero already holds). */
 export const RecentlyAddedRow = memo(function RecentlyAddedRow({
   movies,
   loading,
@@ -65,7 +65,7 @@ export const RecentlyAddedRow = memo(function RecentlyAddedRow({
         // A 16:9 frame: the landscape cover first.
         imageUrl: movie.coverUrl ?? movie.posterUrl,
         accessType: movie.accessType,
-        isNew: isRecentlyAdded(movie.createdAt),
+        isNew: isNewMovie(movie.createdAt),
         meta: [movie.genre || null, yearOf(movie), formatDuration(movie.duration)],
         onPress: () => actions.openMovie(movie),
       })),
@@ -204,7 +204,7 @@ export const MovieQueryRow = memo(function MovieQueryRow({
         imageUrl: movie.posterUrl ?? movie.coverUrl,
         accessType: movie.accessType,
         rating: spec.showRating && movie.rating > 0 ? movie.rating : null,
-        isNew: spec.variant === "poster" && isRecentlyAdded(movie.createdAt),
+        isNew: spec.variant === "poster" && isNewMovie(movie.createdAt),
         meta: spec.meta(movie),
         onPress: () => actions.openMovie(movie),
       })),
@@ -256,7 +256,7 @@ export const BecauseYouWatchedRow = memo(function BecauseYouWatchedRow({
           title: movie.title,
           imageUrl: movie.posterUrl ?? movie.coverUrl,
           accessType: movie.accessType,
-          isNew: isRecentlyAdded(movie.createdAt),
+          isNew: isNewMovie(movie.createdAt),
           meta: [yearOf(movie), movie.genre || null],
           onPress: () => actions.openMovie(movie),
         })),

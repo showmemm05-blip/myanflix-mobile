@@ -1,6 +1,7 @@
-import { memo } from "react";
-import { Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { memo, useState } from "react";
+import { Pressable, ScrollView, StyleSheet, View, type LayoutRectangle } from "react-native";
 import { useReducedMotion } from "react-native-reanimated";
+import Svg, { Rect } from "react-native-svg";
 // Deep import, not the "@expo/vector-icons" root: that barrel statically
 // require()s all 15 icon sets, bundling 19 TTFs (4 MB). Type-only here, but
 // the rule is the same. Don't "tidy" it back.
@@ -48,36 +49,68 @@ export const SearchTabs = memo(function SearchTabs({ options, value, onChange }:
       keyboardShouldPersistTaps="handled"
       accessibilityRole="tablist"
     >
-      {options.map((option) => {
-        const active = option.value === value;
-        return (
-          <Pressable
-            key={option.value}
-            onPress={() => onChange(option.value)}
-            accessibilityRole="tab"
-            accessibilityState={{ selected: active }}
-            accessibilityLabel={option.label}
-            style={({ pressed }) => [styles.target, pressed && !reduceMotion && styles.pressed]}
-          >
-            {({ pressed }) => (
-              <View style={[styles.pill, active && styles.pillActive]}>
-                {active ? null : <GlassFace radius={PILL_HEIGHT / 2} pressed={reduceMotion && pressed} />}
-                <ThemedText
-                  variant="muted"
-                  weight={active ? "extrabold" : "semibold"}
-                  numberOfLines={1}
-                  color={active ? theme.colors.onPlay : theme.colors.text}
-                >
-                  {option.label}
-                </ThemedText>
-              </View>
-            )}
-          </Pressable>
-        );
-      })}
+      {options.map((option) => (
+        <SearchTab
+          key={option.value}
+          label={option.label}
+          active={option.value === value}
+          reduceMotion={reduceMotion}
+          onPress={() => onChange(option.value)}
+        />
+      ))}
     </ScrollView>
   );
 });
+
+function SearchTab({ label, active, reduceMotion, onPress }: {
+  label: string;
+  active: boolean;
+  reduceMotion: boolean;
+  onPress: () => void;
+}) {
+  const [size, setSize] = useState<Pick<LayoutRectangle, "width" | "height">>();
+  const selectedSize = active ? size : undefined;
+
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="tab"
+      accessibilityState={{ selected: active }}
+      accessibilityLabel={label}
+      style={({ pressed }) => [styles.target, pressed && !reduceMotion && styles.pressed]}
+    >
+      {({ pressed }) => (
+        <View
+          style={styles.pill}
+          onLayout={({ nativeEvent: { layout } }) => {
+            const width = Math.ceil(layout.width);
+            const height = Math.ceil(layout.height);
+            if (width > 0 && height > 0 && (width !== size?.width || height !== size?.height)) {
+              setSize({ width, height });
+            }
+          }}
+        >
+          {selectedSize ? (
+            <Svg pointerEvents="none" accessible={false} style={styles.selectedFace} {...selectedSize}>
+              {/* Use the tab's full bounds even when Android redraws only part of it. */}
+              <Rect {...selectedSize} rx={selectedSize.height / 2} fill={theme.colors.play} />
+            </Svg>
+          ) : (
+            <GlassFace radius={theme.radius.pill} pressed={reduceMotion && pressed} />
+          )}
+          <ThemedText
+            variant="muted"
+            weight={active ? "extrabold" : "semibold"}
+            numberOfLines={1}
+            color={selectedSize ? theme.colors.onPlay : theme.colors.text}
+          >
+            {label}
+          </ThemedText>
+        </View>
+      )}
+    </Pressable>
+  );
+}
 
 const styles = StyleSheet.create({
   row: { gap: theme.spacing.sm, paddingHorizontal: theme.layout.screenPadding },
@@ -86,10 +119,9 @@ const styles = StyleSheet.create({
   pill: {
     minHeight: PILL_HEIGHT,
     paddingHorizontal: theme.spacing.md,
-    borderRadius: PILL_HEIGHT / 2,
     alignItems: "center",
     justifyContent: "center",
   },
-  pillActive: { backgroundColor: theme.colors.play },
+  selectedFace: { position: "absolute", top: 0, left: 0 },
   pressed: { transform: [{ scale: 0.96 }] },
 });

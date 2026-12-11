@@ -145,6 +145,7 @@ const BUTTON_LOOK: Record<AuthButtonVariant, { fill: string; ink: string; weight
   play: { fill: theme.colors.play, ink: theme.colors.onPlay, weight: "extrabold" },
   secondary: { fill: theme.colors.tonalStrong, ink: theme.colors.text, weight: "bold" },
 };
+const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
 interface AuthButtonProps {
   title: string;
@@ -168,33 +169,53 @@ export function AuthButton({ title, onPress, variant = "primary", icon, loading,
   const reduceMotion = useReducedMotion();
   const look = BUTTON_LOOK[variant];
   const locked = !!loading || !!disabled;
+  const baseOpacity = disabled && !loading ? 0.45 : 1;
+  const press = useSharedValue(0);
+  const busy = useSharedValue(loading ? 1 : 0);
+
+  useEffect(() => {
+    const target = loading ? 1 : 0;
+    busy.value = reduceMotion ? target : withTiming(target, { duration: 140, easing: AUTH_EASING });
+  }, [busy, loading, reduceMotion]);
+
+  useEffect(() => {
+    if (locked) press.value = 0;
+  }, [locked, press]);
+
+  const buttonMotion = useAnimatedStyle(() => ({
+    opacity: baseOpacity * (1 - 0.4 * busy.value) * (reduceMotion && !locked ? 1 - 0.25 * press.value : 1),
+    transform: [{ scale: reduceMotion || locked ? 1 : 1 - 0.04 * press.value }],
+  }));
+  const labelMotion = useAnimatedStyle(() => ({ opacity: 1 - busy.value }));
+  const dotsMotion = useAnimatedStyle(() => ({ opacity: busy.value }));
 
   return (
-    <Pressable
+    <AnimatedPressable
       onPress={onPress}
+      onPressIn={() => {
+        press.value = reduceMotion ? 1 : withTiming(1, { duration: 110, easing: AUTH_EASING });
+      }}
+      onPressOut={() => {
+        press.value = reduceMotion ? 0 : withTiming(0, { duration: 140, easing: AUTH_EASING });
+      }}
       disabled={locked}
-      style={({ pressed }) => [
-        styles.button,
-        { backgroundColor: look.fill },
-        loading ? styles.buttonBusy : disabled ? styles.buttonDisabled : null,
-        pressed && !locked && (reduceMotion ? styles.pressedStill : styles.pressed),
-        style,
-      ]}
+      style={[styles.button, { backgroundColor: look.fill }, buttonMotion, style]}
       accessibilityRole="button"
       accessibilityLabel={title}
       accessibilityState={{ disabled: locked, busy: !!loading }}
     >
-      {loading ? (
-        <AuthDots color={look.ink} />
-      ) : (
-        <>
-          {icon ? <Ionicons name={icon} size={20} color={look.ink} /> : null}
-          <ThemedText weight={look.weight} color={look.ink} style={styles.buttonLabel}>
-            {title}
-          </ThemedText>
-        </>
+      <Animated.View style={[styles.buttonContent, labelMotion]}>
+        {icon ? <Ionicons name={icon} size={20} color={look.ink} /> : null}
+        <ThemedText weight={look.weight} color={look.ink} style={styles.buttonLabel}>
+          {title}
+        </ThemedText>
+      </Animated.View>
+      {loading && (
+        <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.buttonLoader, dotsMotion]}>
+          <AuthDots color={look.ink} />
+        </Animated.View>
       )}
-    </Pressable>
+    </AnimatedPressable>
   );
 }
 
@@ -257,19 +278,29 @@ export function AuthLink({ label, onPress, disabled, icon, tone = "link", tabula
  * reads it through the polite live region; iOS has no live regions, so the
  * message is announced once when it appears or changes.
  */
+const ERROR_ENTERING = FadeInDown.duration(160)
+  .easing(AUTH_EASING)
+  .withInitialValues({ opacity: 0, transform: [{ translateY: 4 }] });
+
 export function AuthError({ message, style }: { message: string | null; style?: StyleProp<ViewStyle> }) {
+  const reduceMotion = useReducedMotion();
   useEffect(() => {
     if (message && Platform.OS === "ios") AccessibilityInfo.announceForAccessibility(message);
   }, [message]);
 
   if (!message) return null;
   return (
-    <View style={[styles.error, style]} accessibilityLiveRegion="polite">
+    <Animated.View
+      key={message}
+      entering={reduceMotion ? undefined : ERROR_ENTERING}
+      style={[styles.error, style]}
+      accessibilityLiveRegion="polite"
+    >
       <Ionicons name="alert-circle-outline" size={18} color={theme.colors.danger} style={styles.errorIcon} />
       <ThemedText variant="muted" color={theme.colors.danger} style={styles.flexText}>
         {message}
       </ThemedText>
-    </View>
+    </Animated.View>
   );
 }
 
@@ -365,6 +396,7 @@ interface NumberChipProps {
   onPress?: () => void;
   disabled?: boolean;
   accessibilityLabel?: string;
+  fullWidth?: boolean;
 }
 
 /**
@@ -373,18 +405,18 @@ interface NumberChipProps {
  * swap glyph), inside a 44pt target; on the reset screens it only says which
  * number the code belongs to.
  */
-export function NumberChip({ phone, onPress, disabled, accessibilityLabel }: NumberChipProps) {
+export function NumberChip({ phone, onPress, disabled, accessibilityLabel, fullWidth }: NumberChipProps) {
   const reduceMotion = useReducedMotion();
   const pill = (
-    <View style={[styles.chip, onPress ? styles.chipAction : styles.chipStatic]}>
+    <View style={[styles.chip, onPress ? styles.chipAction : styles.chipStatic, fullWidth && styles.chipWide]}>
       <Ionicons name="call-outline" size={15} color={theme.colors.textFaint} />
-      <ThemedText variant="muted" weight="bold" color={theme.colors.text} tabular style={styles.chipNumber}>
+      <ThemedText variant="muted" weight="bold" color={theme.colors.text} tabular style={[styles.chipNumber, fullWidth && styles.chipWideNumber]}>
         {phone}
       </ThemedText>
       {onPress ? (
         <>
-          <View style={styles.chipRule} />
-          <Ionicons name="swap-horizontal-outline" size={16} color={disabled ? theme.colors.textFaint : theme.colors.link} />
+          {!fullWidth && <View style={styles.chipRule} />}
+          <Ionicons name="swap-horizontal-outline" size={16} color={fullWidth || disabled ? theme.colors.textFaint : theme.colors.link} />
         </>
       ) : null}
     </View>
@@ -397,7 +429,7 @@ export function NumberChip({ phone, onPress, disabled, accessibilityLabel }: Num
       onPress={onPress}
       disabled={disabled}
       style={({ pressed }) => [
-        styles.chipTarget,
+        !fullWidth && styles.chipTarget,
         pressed && !disabled && (reduceMotion ? styles.pressedStill : styles.pressed),
       ]}
       accessibilityRole="button"
@@ -460,16 +492,14 @@ const styles = StyleSheet.create({
 
   button: {
     minHeight: 52,
-    flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: theme.spacing.sm,
     paddingHorizontal: 20,
     paddingVertical: 12,
     borderRadius: theme.radius.button,
   },
-  /** The boards' busy button: the fill at 60%, dots in its ink. */
-  buttonBusy: { opacity: 0.6 },
+  buttonContent: { maxWidth: "100%", flexDirection: "row", alignItems: "center", justifyContent: "center", gap: theme.spacing.sm },
+  buttonLoader: { alignItems: "center", justifyContent: "center" },
   buttonDisabled: { opacity: 0.45 },
   /** 16pt label; wraps and centres — `flexShrink` lets it break inside the row. */
   buttonLabel: { flexShrink: 1, fontSize: 16, textAlign: "center" },
@@ -510,6 +540,8 @@ const styles = StyleSheet.create({
   },
   chipAction: { paddingHorizontal: 12 },
   chipStatic: { paddingLeft: 12, paddingRight: 14 },
+  chipWide: { minHeight: theme.layout.minTouch, borderRadius: theme.radius.lg, paddingHorizontal: theme.spacing.md },
+  chipWideNumber: { flex: 1 },
   chipNumber: { flexShrink: 1 },
   chipRule: { width: 1, height: 16, backgroundColor: theme.colors.borderStrong },
 

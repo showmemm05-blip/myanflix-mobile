@@ -1,4 +1,5 @@
 import type { NavigatorScreenParams } from "@react-navigation/native";
+import type { ActorCreditScope } from "@/api/actors.api";
 import type { LotteryTabParamList } from "@/lottery/navigation/types";
 
 export interface MovieArtworkOrigin {
@@ -82,6 +83,7 @@ export type SearchStackParamList = MediaDetailParamList & {
    * read on arrival only.
    */
   MediaSearch: { scope?: "all" | "movies" | "series" | "books"; lock?: boolean; term?: string } | undefined;
+  MovieRecommendations: undefined;
   /**
    * The full-screen filters page. It edits a draft of the shared
    * searchFiltersStore and commits on "Show results"; the params only say
@@ -93,11 +95,9 @@ export type SearchStackParamList = MediaDetailParamList & {
   SearchFilters: { tab: "movies" | "series"; term: string };
   BookDetails: { bookId: string };
   /**
-   * Everyone in the catalogue — the People button in the results header pushes
-   * it. No params: the screen carries its own search field, so there is no
-   * term to hand over, and nothing deep-links to it.
+   * The searchable cast list. Media Search can narrow it to movies or series.
    */
-  ActorsList: undefined;
+  ActorsList: { credits: ActorCreditScope } | undefined;
   /**
    * The books twin of ActorsList — every author, pushed by the SAME results
    * header pill, which reads "Authors" on the Books tab. No params, for the

@@ -67,7 +67,11 @@ export const mm = {
   },
   auth: {
     login: {
-      subtitle: "ဆက်သုံးရန် အကောင့်ဝင်ပါ",
+      title: "ပြန်လာတာ ကြိုဆိုပါတယ်",
+      subtitle: "ဖုန်းနံပါတ်နဲ့ အကောင့်ဝင်ပါ။",
+      or: "သို့မဟုတ်",
+      continueWithGoogle: "Google နဲ့ ဆက်လုပ်ရန်",
+      googleUnavailable: "Google နဲ့ အကောင့်ဝင်တဲ့စနစ်ကို မကြာမီ အသုံးပြုနိုင်ပါမယ်။ အခု ဖုန်းနံပါတ်နဲ့ အကောင့်ဝင်နိုင်ပါတယ်။",
     },
     signup: {
       title: "ဆက်သုံးရန် အကောင့်ဖွင့်ပါ",
@@ -78,11 +82,10 @@ export const mm = {
       continueButton: "ဆက်လက်ရန်",
       validationError: "ဖုန်းနံပါတ် အမှန်ကို ထည့်ပါ။",
       genericError: "တစ်စုံတစ်ခု မှားယွင်းသွားပါသည်။ ထပ်ကြိုးစားပါ။",
-      stubNote: "အကောင့်ဝင်ဖို့နဲ့ အကောင့်ဖွင့်ဖို့ ဖုန်းနံပါတ်တစ်ခုပဲ လိုပါတယ်။",
     },
     password: {
+      title: "စကားဝှက် ထည့်ပါ",
       newAccountHint: "ဒီနံပါတ်နဲ့ အကောင့်မဖွင့်ရသေးပါ။ စကားဝှက် သတ်မှတ်ပါ။",
-      existingAccountHint: "ဒီနံပါတ်အတွက် စကားဝှက် ထည့်ပါ။",
       existingLabel: "စကားဝှက်",
       createLabel: "စကားဝှက် သတ်မှတ်ပါ",
       confirmLabel: "စကားဝှက် ထပ်ထည့်ပါ",
@@ -747,6 +750,7 @@ export const mm = {
     yearPresetOlder: "၁၉၉၉ ခုနှစ်နှင့် အစောပိုင်း",
     filterButton: "စစ်ထုတ်ရန်",
     people: "သရုပ်ဆောင်များ",
+    browseActors: "သရုပ်ဆောင်များ",
     authors: "စာရေးဆရာများ",
     clearFilters: "ရှင်းလင်းရန်",
     reset: "ပြန်လည်သတ်မှတ်ရန်",
@@ -819,6 +823,7 @@ export const mm = {
   },
   hub: {
     featuredMovies: "အထူးရွေးချယ်ထားသော ရုပ်ရှင်များ",
+    youMayLike: "သင်ကြိုက်နိုင်တဲ့ ရုပ်ရှင်များ",
     featured: "အထူးရွေးချယ်မှု",
     slidePosition: "{total} ခုအနက် {n} ခုမြောက်",
     slideLabel: "{total} ခုအနက် {n} ခုမြောက် − {title}",

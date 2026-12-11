@@ -10,7 +10,7 @@ import { useLanguage } from "@/localization/LanguageProvider";
 import { theme } from "@/theme";
 
 interface Props {
-  grid: SearchGridLayout;
+  grid: Pick<SearchGridLayout, "columns" | "cellWidth" | "gap">;
   kind: "poster" | "book";
   /** The next page is on the wire — one row of placeholder cells. */
   loading: boolean;

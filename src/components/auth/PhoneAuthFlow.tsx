@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { StyleSheet, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAuth } from "@/hooks/useAuth";
 import { useLanguage } from "@/localization/LanguageProvider";
 import type { TranslationShape } from "@/localization/translations";
 import { ApiError, errorMessage, isSmsUnavailable } from "@/utils/errors";
-import { AuthHero } from "@/components/auth/AuthHero";
+import { AuthWordmark } from "@/components/auth/AuthHero";
 import { AuthField } from "@/components/auth/AuthField";
+import { GoogleLoginOption } from "@/components/auth/GoogleLoginOption";
 import {
   AuthButton,
   AuthDivider,
@@ -35,7 +37,6 @@ const STEP_ORDER: readonly Step[] = ["phone", "password", "method", "otp"];
 type ErrorField = "phone" | "password" | "confirm" | "code" | null;
 
 interface PhoneAuthFlowProps {
-  subtitle: string;
   /** Gets the number being signed in with, so the reset screen can pre-fill it. */
   onForgotPassword: (phone: string) => void;
   /** Pre-fills the phone step (e.g. after a password reset). */
@@ -82,7 +83,8 @@ function describeSendCodeError(err: unknown, t: TranslationShape, fallback: stri
  * session. That is why there is only a Login screen: a separate Register
  * screen would be a second door onto this same room.
  */
-export function PhoneAuthFlow({ subtitle, onForgotPassword, initialPhone }: PhoneAuthFlowProps) {
+export function PhoneAuthFlow({ onForgotPassword, initialPhone }: PhoneAuthFlowProps) {
+  const { top } = useSafeAreaInsets();
   const { checkPhoneExists, verifyPassword, requestOtp, verifyOtp } = useAuth();
   const { t } = useLanguage();
 
@@ -299,54 +301,37 @@ export function PhoneAuthFlow({ subtitle, onForgotPassword, initialPhone }: Phon
 
   /* --- presentation only below this line --- */
 
-  const title =
-    step === "otp"
-      ? t.auth.otp.title
-      : step === "method"
-        ? t.auth.method.title
-        : step === "password" && isNewAccount
-          ? t.auth.signup.title
-          : subtitle;
+  const title = {
+    phone: t.auth.login.title,
+    password: isNewAccount ? t.auth.signup.title : t.auth.password.title,
+    method: t.auth.method.title,
+    otp: t.auth.otp.title,
+  }[step];
 
-  const hint =
-    step === "otp"
-      ? t.auth.otp.subtitle.replace("{phone}", phone)
-      : step === "method"
-        ? t.auth.method.subtitle
-        : step === "password"
-          ? (isNewAccount ? t.auth.password.newAccountHint : t.auth.password.existingAccountHint).replace(
-              "{phone}",
-              phone,
-            )
-          : null;
+  const hint = {
+    phone: t.auth.login.subtitle,
+    password: isNewAccount ? t.auth.password.newAccountHint : null,
+    method: t.auth.method.subtitle,
+    otp: t.auth.otp.subtitle.replace("{phone}", phone),
+  }[step];
 
-  /*
-   * Login.dc.html / LoginCode.dc.html. The artwork is tall on the phone step
-   * and settles to its shorter height for every later step; the rail and the
-   * step's title sit on its bottom edge. Under it, on the page itself: the
-   * hint and the number chip (from the password step on), then the step's
-   * fields, its error directly under them, the commit button, a hairline,
-   * and below the hairline the step's ways out — the same split the ticket's
-   * tear used to make, minus the card.
-   */
   return (
-    <>
-      <AuthHero size={step === "phone" ? "tall" : "short"}>
-        <StepRail
-          index={STEP_ORDER.indexOf(step)}
-          count={STEP_ORDER.length}
-          width={120}
-          accessibilityLabel={t.auth.steps.signIn}
-        />
-        {/* A number the system does not know is signing UP, and the title
-            says so from the password step on — the phone step cannot know
-            yet, which is what the note under its hairline is for. */}
-        <ThemedText variant="display" accessibilityRole="header" style={styles.title}>
+    <View style={[styles.page, { paddingTop: top + theme.spacing.xl }]}>
+      <AuthWordmark />
+      <Rise>
+        {(step === "method" || step === "otp") && (
+          <View style={styles.rail}>
+            <StepRail
+              index={STEP_ORDER.indexOf(step)}
+              count={STEP_ORDER.length}
+              width={120}
+              accessibilityLabel={t.auth.steps.signIn}
+            />
+          </View>
+        )}
+        <ThemedText variant="display" accessibilityRole="header">
           {title}
         </ThemedText>
-      </AuthHero>
-
-      <View style={styles.page}>
         {hint ? (
           <ThemedText variant="body" color={theme.colors.textMuted} style={styles.hint}>
             {hint}
@@ -360,15 +345,16 @@ export function PhoneAuthFlow({ subtitle, onForgotPassword, initialPhone }: Phon
               onPress={handleChangePhone}
               disabled={isSubmitting}
               accessibilityLabel={`${phone}. ${t.auth.password.changePhone}`}
+              fullWidth={step === "password"}
             />
           </View>
         )}
 
         {step === "phone" && (
-          <Rise key="phone" style={styles.stepTight}>
+          <View style={styles.phoneStep}>
             <AuthField
               label={t.auth.phone.label}
-              icon="call-outline"
+              appearance="glass"
               placeholder={t.auth.phone.placeholder}
               keyboardType="phone-pad"
               autoComplete="tel"
@@ -387,16 +373,15 @@ export function PhoneAuthFlow({ subtitle, onForgotPassword, initialPhone }: Phon
               loading={isSubmitting}
               style={styles.commit}
             />
-            <AuthDivider />
-            <AuthNote>{t.auth.phone.stubNote}</AuthNote>
-          </Rise>
+            <GoogleLoginOption disabled={isSubmitting} />
+          </View>
         )}
 
         {step === "password" && isNewAccount && (
-          <Rise key="create" style={styles.stepTight}>
+          <Rise key="create" style={styles.step}>
             <AuthField
               label={t.auth.password.createLabel}
-              icon="lock-closed-outline"
+              appearance="glass"
               placeholder={t.auth.password.placeholder}
               secureTextEntry
               revealable
@@ -409,7 +394,7 @@ export function PhoneAuthFlow({ subtitle, onForgotPassword, initialPhone }: Phon
             <View style={styles.nextField}>
               <AuthField
                 label={t.auth.password.confirmLabel}
-                icon="shield-checkmark-outline"
+                appearance="glass"
                 placeholder={t.auth.password.confirmPlaceholder}
                 secureTextEntry
                 revealable
@@ -435,11 +420,10 @@ export function PhoneAuthFlow({ subtitle, onForgotPassword, initialPhone }: Phon
         )}
 
         {step === "password" && !isNewAccount && (
-          <Rise key="password" style={styles.stepTight}>
+          <Rise key="password" style={styles.step}>
             <AuthField
               label={t.auth.password.existingLabel}
-              icon="lock-closed-outline"
-              placeholder={t.auth.password.placeholder}
+              appearance="glass"
               secureTextEntry
               revealable
               autoComplete="current-password"
@@ -451,25 +435,24 @@ export function PhoneAuthFlow({ subtitle, onForgotPassword, initialPhone }: Phon
               onSubmitEditing={handleSubmitExistingPassword}
             />
             <AuthError message={error} style={styles.error} />
-            <AuthButton
-              title={t.auth.password.submit}
-              onPress={handleSubmitExistingPassword}
-              loading={isSubmitting}
-              style={styles.commit}
-            />
-            <AuthDivider />
-            <View style={styles.linksTight}>
+            <View style={styles.forgotLink}>
               <AuthLink
                 label={t.auth.password.forgotLink}
                 onPress={() => onForgotPassword(phone)}
                 disabled={isSubmitting}
               />
             </View>
+            <AuthButton
+              title={t.auth.password.submit}
+              onPress={handleSubmitExistingPassword}
+              loading={isSubmitting}
+              style={styles.commit}
+            />
           </Rise>
         )}
 
         {step === "method" && (
-          <Rise key="method" style={styles.stepLoose}>
+          <Rise key="method" style={styles.step}>
             <OtpMethodPicker onSms={handleRequestSms} loading={isSubmitting} />
             <AuthError message={error} style={styles.error} />
             <AuthDivider />
@@ -486,7 +469,7 @@ export function PhoneAuthFlow({ subtitle, onForgotPassword, initialPhone }: Phon
         )}
 
         {step === "otp" && (
-          <Rise key="otp" style={styles.stepLoose}>
+          <Rise key="otp" style={styles.step}>
             {/* The step title says what to type; the cells' name is spoken only. */}
             <OtpInput
               value={code}
@@ -528,23 +511,29 @@ export function PhoneAuthFlow({ subtitle, onForgotPassword, initialPhone }: Phon
             </View>
           </Rise>
         )}
-      </View>
-    </>
+      </Rise>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  title: { marginTop: theme.spacing.md },
-  page: { paddingHorizontal: theme.layout.screenPadding },
-  hint: { marginTop: 6 },
-  chip: { marginTop: 12 },
-  /** Phone and password steps: the label sits 8pt under the art (or the chip). */
-  stepTight: { paddingTop: theme.spacing.sm },
-  /** Method and code steps: 20pt under the chip. */
-  stepLoose: { marginTop: 20 },
+  page: {
+    flexGrow: 1,
+    justifyContent: "center",
+    alignSelf: "center",
+    width: "100%",
+    maxWidth: 480,
+    paddingHorizontal: theme.spacing.lg,
+    gap: theme.spacing.xl,
+  },
+  rail: { marginBottom: theme.spacing.md },
+  hint: { marginTop: theme.spacing.sm },
+  chip: { marginTop: theme.spacing.lg },
+  phoneStep: { marginTop: theme.spacing.xl },
+  step: { marginTop: theme.spacing.md },
   nextField: { marginTop: theme.spacing.md },
   error: { marginTop: 12 },
   commit: { marginTop: 20 },
-  linksTight: { marginTop: theme.spacing.sm },
+  forgotLink: { alignSelf: "flex-end", maxWidth: "100%", marginTop: theme.spacing.xs },
   links: { marginTop: 12 },
 });
