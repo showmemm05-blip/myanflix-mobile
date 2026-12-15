@@ -681,6 +681,7 @@ export const en = {
     insufficientBalance: "Insufficient balance. Add money to your wallet, then try again.",
     /** The button under that notice — opens the Wallet tab's Deposit sheet. */
     addMoney: "Add money",
+    previousRequest: "An earlier purchase completed. Check your wallet history before buying another plan.",
     alreadyActive: "You already have an active subscription",
     success: "Subscription activated",
     failure: "Subscription failed",
@@ -1593,6 +1594,7 @@ export const en = {
     thaiOpensHint: "Opens the Thai lottery",
     twoD: "2D",
     threeD: "3D",
+    luckyDrawBrowse: "Browse prize draws",
     luckyDraw: "Lucky draw",
     /** Spoken after a "Soon" card's name and line (hub.comingSoon). */
     soonHint: "Not open yet",

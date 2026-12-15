@@ -41,7 +41,7 @@ import type { MainTabParamList, MediaDetailParamList } from "@/navigation/types"
 type Props = NativeStackScreenProps<MediaDetailParamList, "Subscribe">;
 
 /** Why the last Subscribe tap failed — the text is resolved at render, in the current language. */
-type Failure = "insufficient" | "alreadyActive" | "failed";
+type Failure = "insufficient" | "alreadyActive" | "previousRequest" | "failed";
 
 /** How far the intro rides up over the stage art (the board's -40). */
 const ART_OVERLAP = 40;
@@ -110,7 +110,7 @@ export function SubscribeScreen({ navigation }: Props) {
     days === 1 ? t.subscription.planDurationOne : t.subscription.planDuration.replace("{n}", String(days));
 
   const failureMessage =
-    failure === "alreadyActive"
+    failure === "previousRequest" ? t.subscription.previousRequest : failure === "alreadyActive"
       ? t.subscription.alreadyActive
       : failure === "insufficient"
         ? t.subscription.insufficientBalance
@@ -133,7 +133,9 @@ export function SubscribeScreen({ navigation }: Props) {
       setSucceeded(true);
       AccessibilityInfo.announceForAccessibility(t.subscription.success);
     } catch (err) {
-      if (err instanceof ApiError && err.status === 409) {
+      if (err instanceof ApiError && err.code === "WALLET_INTENT_CONFLICT") {
+        setFailure("previousRequest");
+      } else if (err instanceof ApiError && err.status === 409) {
         setFailure("alreadyActive");
       } else if (err instanceof ApiError && err.status === 400) {
         setFailure("insufficient");

@@ -1,3 +1,4 @@
+import { withWalletIntent } from "./walletIntent";
 import { apiClient } from "@/api/client";
 import type { RequestSignalOptions } from "@/types/api";
 import type { SubscriptionPlan, SubscriptionStatus } from "@/types/subscription";
@@ -12,9 +13,9 @@ export const subscriptionsApi = {
   },
 
   subscribe(planId: string) {
-    return apiClient.post<{ id: string; userId: string; planId: string; amount: number; expiresAt: string }>(
+    return withWalletIntent("subscription", (idempotencyKey, requestUserId) => apiClient.post<{ id: string; userId: string; planId: string; amount: number; expiresAt: string }>(
       "/subscriptions/subscribe",
-      { planId },
-    );
+      { planId, idempotencyKey, requestUserId },
+    ));
   },
 };

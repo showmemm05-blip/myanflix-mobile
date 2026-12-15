@@ -176,6 +176,8 @@ export type RootStackParamList = {
    * live in LotteryNavigator. Opened from the Lottery hub; `navigate("Lottery")`
    * opens its Home.
    */
+  LuckyDraw: { tab?: "active" | "mine" } | undefined;
+  LuckyNumbers: { id: string };
   Lottery: NavigatorScreenParams<LotteryTabParamList> | undefined;
 };
 

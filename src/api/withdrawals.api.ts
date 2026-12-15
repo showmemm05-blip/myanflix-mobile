@@ -1,3 +1,4 @@
+import { withWalletIntent } from "./walletIntent";
 import { apiClient } from "@/api/client";
 import type { Withdrawal } from "@/types/withdrawal";
 import type { PaginatedResponse, RequestListParams, RequestSignalOptions } from "@/types/api";
@@ -20,14 +21,16 @@ export interface CreateWithdrawalInput {
 
 export const withdrawalsApi = {
   createWithdrawal({ amount, accountType, accountName, accountNumber, bankName, withdrawalCode }: CreateWithdrawalInput) {
-    return apiClient.post<Withdrawal>("/withdrawals", {
+    return withWalletIntent("withdrawal", (idempotencyKey, requestUserId) => apiClient.post<Withdrawal>("/withdrawals", {
+      idempotencyKey,
+      requestUserId,
       amount,
       accountType,
       accountName,
       accountNumber,
       ...(bankName ? { bankName } : {}),
       withdrawalCode,
-    });
+    }));
   },
 
   getMyWithdrawals(pagination: RequestListParams = {}, options: RequestSignalOptions = {}) {

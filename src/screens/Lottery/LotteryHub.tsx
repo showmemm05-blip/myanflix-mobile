@@ -183,10 +183,10 @@ export function LotteryHubScreen({ navigation }: Props) {
               <MediaSectionCard
                 icon="gift-outline"
                 title={t.lottery.luckyDraw}
-                line={t.hub.comingSoon}
-                soonLabel={t.hub.soon}
-                accessibilityLabel={soonA11y(t.lottery.luckyDraw)}
-                accessibilityHint={t.lottery.soonHint}
+                art={{ ...THAI_ART, glow: LT.gold, tile: { fill: LT.cream, ink: LT.goldText } }}
+                line={t.lottery.luckyDrawBrowse}
+                accessibilityLabel={t.lottery.luckyDraw}
+                onPress={() => navigation.navigate("LuckyDraw")}
               />
             </View>
           </View>

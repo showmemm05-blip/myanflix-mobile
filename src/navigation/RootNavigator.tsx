@@ -1,3 +1,5 @@
+import { LuckyDrawScreen } from "@/lucky-draw/LuckyDrawScreen";
+import { LuckyNumbersScreen } from "@/lucky-draw/LuckyNumbersScreen";
 import { AppState } from "react-native";
 import * as Network from "expo-network";
 import { OfflineLibrary } from "@/downloads/DownloadScreens";
@@ -82,6 +84,8 @@ export function RootNavigator() {
               bar's emblem chip or the back key — after users
               left it by accident); the pages pushed inside a lottery tab keep
               their own swipe-back, which is the inner stack's gesture. */}
+          <Stack.Screen name="LuckyDraw" component={LuckyDrawScreen} />
+          <Stack.Screen name="LuckyNumbers" component={LuckyNumbersScreen} />
           <Stack.Screen
             name="Lottery"
             component={LotteryNavigator}

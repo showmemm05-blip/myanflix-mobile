@@ -46,6 +46,7 @@ import {
 } from "@/components/withdrawal-code/codeErrors";
 import { useCreateWithdrawal } from "@/hooks/useWithdrawals";
 import { WITHDRAWAL_CODE_STATUS_KEY, useFetchWithdrawalCodeStatus } from "@/hooks/useWithdrawalCode";
+import { hasPendingWithdrawal } from "@/api/walletIntent";
 import { useAuth } from "@/hooks/useAuth";
 import { useFinanceSettings } from "@/hooks/useFinanceSettings";
 import { usePaymentAccountTypes } from "@/hooks/usePaymentAccounts";
@@ -282,7 +283,10 @@ export function WithdrawSheet({ visible, onClose }: Props) {
     setError(null);
     setErrorCheck(null);
     const failure = firstError(Number.POSITIVE_INFINITY);
-    if (failure) {
+    // A committed hold can already be reflected in the balance after its
+    // response was lost. Let the server replay the outstanding receipt.
+    const recovering = failure?.index === 5 && await hasPendingWithdrawal().catch(() => false);
+    if (failure && !recovering) {
       setError(failure.message);
       setErrorCheck(failure.index);
       if (failure.index <= LAST_STEP_ONE_CHECK) goToStep(1);

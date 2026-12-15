@@ -65,6 +65,12 @@ export function useRealtimeWallet() {
       queryClient.invalidateQueries({ queryKey: lotteryKeys.tickets });
     };
 
+    const handleLuckyDrawChanged = ({ campaignId }: { campaignId: string }) => {
+      // Renew only currently mounted queries. Polling also catches a missed notification.
+      void queryClient.invalidateQueries({ queryKey: ["lucky-detail", campaignId], type: "active" }, {cancelRefetch:false});
+      void queryClient.invalidateQueries({ queryKey: ["lucky-draw"], type: "active" }, {cancelRefetch:false});
+    };
+
     const handleDepositUpdated = (_payload: DepositUpdatedPayload) => {
       queryClient.invalidateQueries({ queryKey: ["deposits"] });
       queryClient.invalidateQueries({ queryKey: ["wallet", "transactions"] });
@@ -97,6 +103,7 @@ export function useRealtimeWallet() {
       if (!token || cancelled) return;
       activeSocket = connectSocket(token);
       activeSocket.on("wallet.balanceUpdated", handleBalanceUpdated);
+      activeSocket.on("lucky-draw.changed", handleLuckyDrawChanged);
       activeSocket.on("deposit.updated", handleDepositUpdated);
       activeSocket.on("withdrawal.updated", handleWithdrawalUpdated);
       activeSocket.on("payment-accounts.changed", handlePaymentAccountsChanged);
@@ -105,6 +112,7 @@ export function useRealtimeWallet() {
     return () => {
       cancelled = true;
       activeSocket?.off("wallet.balanceUpdated", handleBalanceUpdated);
+      activeSocket?.off("lucky-draw.changed", handleLuckyDrawChanged);
       activeSocket?.off("deposit.updated", handleDepositUpdated);
       activeSocket?.off("withdrawal.updated", handleWithdrawalUpdated);
       activeSocket?.off("payment-accounts.changed", handlePaymentAccountsChanged);
