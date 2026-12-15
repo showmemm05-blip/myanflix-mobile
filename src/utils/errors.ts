@@ -35,7 +35,12 @@ export class ApiError extends Error {
     this.triesLeft = details.triesLeft;
     this.lockedUntil = details.lockedUntil;
     this.details = details.details;
-    this.extra = details.extra;
+    if (details.code === "SESSION_SWITCH_REQUIRED") {
+      // This response holds a one-use sign-in proof. Keep it out of error reports.
+      Object.defineProperty(this, "extra", { value: details.extra, enumerable: false });
+    } else {
+      this.extra = details.extra;
+    }
   }
 }
 

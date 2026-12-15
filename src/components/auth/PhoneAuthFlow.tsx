@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { StyleSheet, View } from "react-native";
+import { Keyboard, StyleSheet, View } from "react-native";
+import { pendingSessionSwitch, type SessionSwitch } from "@/api/auth.api";
+import { SessionSwitchDialog } from "@/components/auth/SessionSwitchDialog";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAuth } from "@/hooks/useAuth";
 import { useLanguage } from "@/localization/LanguageProvider";
@@ -85,7 +87,9 @@ function describeSendCodeError(err: unknown, t: TranslationShape, fallback: stri
  */
 export function PhoneAuthFlow({ onForgotPassword, initialPhone }: PhoneAuthFlowProps) {
   const { top } = useSafeAreaInsets();
-  const { checkPhoneExists, verifyPassword, requestOtp, verifyOtp } = useAuth();
+  const { checkPhoneExists, verifyPassword, requestOtp, verifyOtp, confirmSwitch, cancelSwitch } = useAuth();
+  const [pendingSwitch, setPendingSwitch] = useState<SessionSwitch | null>(null);
+  const verifyingCode = useRef(false);
   const { t } = useLanguage();
 
   const [step, setStep] = useState<Step>("phone");
@@ -254,11 +258,13 @@ export function PhoneAuthFlow({ onForgotPassword, initialPhone }: PhoneAuthFlowP
   };
 
   const handleSubmitCode = async () => {
+    if (pendingSwitch || verifyingCode.current) return;
     if (code.length !== 6) {
       setError(t.auth.otp.validationError, "code");
       return;
     }
     setError(null);
+    verifyingCode.current = true;
     setIsSubmitting(true);
     try {
       await verifyOtp(
@@ -269,6 +275,14 @@ export function PhoneAuthFlow({ onForgotPassword, initialPhone }: PhoneAuthFlowP
       // No navigation call needed — RootNavigator switches to the
       // authenticated stack automatically once the user state is set.
     } catch (err) {
+      const pending = pendingSessionSwitch(err);
+      if (pending) {
+        Keyboard.dismiss();
+        setCode("");
+        setStepToken(null);
+        setPendingSwitch(pending);
+        return;
+      }
       if (!isNewAccount && isStepTokenRefused(err)) {
         // The proof of the password step expired (10 minutes) or the password
         // changed meanwhile. The server refused BEFORE checking the code, so
@@ -283,6 +297,7 @@ export function PhoneAuthFlow({ onForgotPassword, initialPhone }: PhoneAuthFlowP
       }
       setError(errorMessage(err, t.auth.otp.genericError), "code");
     } finally {
+      verifyingCode.current = false;
       setIsSubmitting(false);
     }
   };
@@ -512,6 +527,19 @@ export function PhoneAuthFlow({ onForgotPassword, initialPhone }: PhoneAuthFlowP
           </Rise>
         )}
       </Rise>
+      {pendingSwitch && (
+        <SessionSwitchDialog
+          currentPlatform={pendingSwitch.currentPlatform}
+          onConfirm={() => confirmSwitch(pendingSwitch.switchToken)}
+          onDismiss={(expired) => {
+            setPendingSwitch(null);
+            handleChangePhone();
+            if (expired) setError(t.auth.deviceSwitch.expired);
+            // Expiry also covers closing the app or cancelling while offline.
+            else void cancelSwitch(pendingSwitch.switchToken).catch(() => {});
+          }}
+        />
+      )}
     </View>
   );
 }

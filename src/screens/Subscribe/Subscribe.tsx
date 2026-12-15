@@ -29,7 +29,7 @@ import { Skeleton } from "@/components/common/Skeleton";
 import { AccessBadge } from "@/components/common/AccessBadge";
 import { ActionButton, Notice } from "@/components/profile/AccountKit";
 import { CrownGlyph, SUBSCRIBE_ART_HEIGHT, SubscribeArt } from "@/components/subscribe/SubscribeArt";
-import { useSubscriptionPlans, useSubscribe } from "@/hooks/useSubscription";
+import { useSubscriptionPlans, useSubscribe, useSubscriptionStatus } from "@/hooks/useSubscription";
 import { useWallet } from "@/hooks/useWallet";
 import { useDockClearance } from "@/hooks/useDockClearance";
 import { useLanguage } from "@/localization/LanguageProvider";
@@ -66,6 +66,8 @@ export function SubscribeScreen({ navigation }: Props) {
   const plansQuery = useSubscriptionPlans();
   const walletQuery = useWallet();
   const subscribeMutation = useSubscribe();
+  const statusQuery = useSubscriptionStatus();
+  const confirming = useRef(false);
   const [failure, setFailure] = useState<Failure | null>(null);
   const [succeeded, setSucceeded] = useState(false);
   const [pickedPlanId, setPickedPlanId] = useState<string | null>(null);
@@ -126,22 +128,34 @@ export function SubscribeScreen({ navigation }: Props) {
   };
 
   const handleSubscribe = async () => {
-    if (!selectedPlan || busy) return;
+    if (!selectedPlan || busy || confirming.current || succeeded) return;
+    confirming.current = true;
     setFailure(null);
     try {
-      await subscribeMutation.mutateAsync(selectedPlan.id);
+      const status = statusQuery.data ?? (await statusQuery.refetch()).data;
+      if (!status) {
+        setFailure("failed");
+        return;
+      }
+      await subscribeMutation.mutateAsync({
+        planId: selectedPlan.id,
+        expectedExpiryMs: status.expiresAt ? Date.parse(status.expiresAt) : 0,
+      });
       setSucceeded(true);
       AccessibilityInfo.announceForAccessibility(t.subscription.success);
     } catch (err) {
       if (err instanceof ApiError && err.code === "WALLET_INTENT_CONFLICT") {
         setFailure("previousRequest");
       } else if (err instanceof ApiError && err.status === 409) {
+        void statusQuery.refetch();
         setFailure("alreadyActive");
       } else if (err instanceof ApiError && err.status === 400) {
         setFailure("insufficient");
       } else {
         setFailure("failed");
       }
+    } finally {
+      confirming.current = false;
     }
   };
 

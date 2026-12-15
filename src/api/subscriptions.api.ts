@@ -12,10 +12,10 @@ export const subscriptionsApi = {
     return apiClient.get<SubscriptionStatus>("/subscriptions/me", options);
   },
 
-  subscribe(planId: string) {
+  subscribe(planId: string, expectedExpiryMs: number) {
     return withWalletIntent("subscription", (idempotencyKey, requestUserId) => apiClient.post<{ id: string; userId: string; planId: string; amount: number; expiresAt: string }>(
       "/subscriptions/subscribe",
-      { planId, idempotencyKey, requestUserId },
+      { planId, idempotencyKey, requestUserId, expectedExpiryMs },
     ));
   },
 };

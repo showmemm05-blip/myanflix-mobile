@@ -39,7 +39,8 @@ export function useSubscriptionStatus(options: { enabled?: boolean } = {}) {
 export function useSubscribe() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (planId: string) => subscriptionsService.subscribe(planId),
+    mutationFn: ({ planId, expectedExpiryMs }: { planId: string; expectedExpiryMs: number }) =>
+      subscriptionsService.subscribe(planId, expectedExpiryMs),
     /**
      * Refresh account data and any cached stream entitlement after a purchase.
      *

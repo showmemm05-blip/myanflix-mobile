@@ -120,6 +120,7 @@ export function buyRefusalOf(err: unknown): BuyRefusal | null {
       const numbers = Array.isArray(raw) ? raw.filter((n): n is string => typeof n === "string") : [];
       return { kind: "offSale", numbers };
     }
+    case "LOTTERY_HOLDINGS_CHANGED":
     case "LOTTERY_LIMIT_EXCEEDED": {
       const raw = Array.isArray(details) ? details : (asRecord(details)?.items ?? []);
       const items: LotteryLimitDetail[] = [];

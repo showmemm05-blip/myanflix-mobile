@@ -194,6 +194,7 @@ export function ConfirmSheet({ visible, onClose, draw, heldOf, lines, onQuantity
    * with the same basket replays that purchase, and a changed basket gets "already bought", settled by its ref.
    */
   const keyRef = useRef(uuidV4());
+  const confirming = useRef(false);
   /** The last attempt ended without an answer (phase "error"): its key must not be replaced. */
   const lost = useRef(false);
   const mounted = useRef(true);
@@ -547,7 +548,8 @@ export function ConfirmSheet({ visible, onClose, draw, heldOf, lines, onQuantity
   const blocked = has && !busy && (t.short > 0 || t.gaps > 0 || closedBy);
   const confirm = async () => {
     // One purchase per tap: refused while processing, when short, with an empty box, or with nothing to buy.
-    if (busy || !has || t.short > 0 || t.gaps > 0 || closedBy) return;
+    if (confirming.current || busy || !has || t.short > 0 || t.gaps > 0 || closedBy) return;
+    confirming.current = true;
     Keyboard.dismiss();
     stop("undo");
     setRemoved(null);
@@ -560,7 +562,7 @@ export function ConfirmSheet({ visible, onClose, draw, heldOf, lines, onQuantity
       const purchase = await buy.mutateAsync({
         drawNo,
         idempotencyKey: keyRef.current,
-        lines: bought.map((line) => ({ number: line.number, quantity: line.quantity })),
+        lines: bought.map(({ number, quantity }) => ({ number, quantity, expectedHeld: heldNow(number) })),
       });
       if (!mounted.current) return;
       lost.current = false;
@@ -578,6 +580,8 @@ export function ConfirmSheet({ visible, onClose, draw, heldOf, lines, onQuantity
       lost.current = false;
       setPhase("ready");
       await applyRefusal(why);
+    } finally {
+      confirming.current = false;
     }
   };
 

@@ -122,7 +122,7 @@ export interface LotteryPurchaseInput {
   /** A v4 uuid kept until the purchase succeeds: a replay returns the stored purchase, never a second charge. */
   idempotencyKey: string;
   /** 1 to 50 lines, distinct numbers, each 1..maxPerNumber. */
-  lines: LotteryPurchaseLine[];
+  lines: (LotteryPurchaseLine & { expectedHeld: number })[];
 }
 
 export interface LotteryPurchaseTicket {

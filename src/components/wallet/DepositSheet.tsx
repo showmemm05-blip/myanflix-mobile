@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AccessibilityInfo, Keyboard, ScrollView, StyleSheet, View } from "react-native";
 import Animated, { FadeInLeft, FadeInRight, useReducedMotion } from "react-native-reanimated";
 import * as Clipboard from "expo-clipboard";
@@ -68,6 +68,7 @@ export function DepositSheet({ visible, onClose }: Props) {
   const { t } = useLanguage();
   const { quickAmountColumns } = useWalletLayout();
   const reduceMotion = useReducedMotion();
+  const submitting = useRef(false);
   const createDeposit = useCreateDeposit();
   const { data: financeSettings } = useFinanceSettings();
   const {
@@ -189,7 +190,7 @@ export function DepositSheet({ visible, onClose }: Props) {
     // hides the only confirmation this deposit ever gets, and an unconfirmed
     // deposit gets submitted twice. This guards the header X and Android's
     // hardware back; `dismissible` below stops the scrim and the drag.
-    if (createDeposit.isPending) return;
+    if (submitting.current || createDeposit.isPending) return;
     onClose();
     // Wait for the sheet's own close animation before resetting, so the
     // form doesn't visibly snap back to defaults while still sliding away.
@@ -223,6 +224,7 @@ export function DepositSheet({ visible, onClose }: Props) {
   };
 
   const handleSubmit = async () => {
+    if (submitting.current) return;
     setError(null);
     setErrorCheck(null);
     const failure = firstError(Number.POSITIVE_INFINITY);
@@ -235,6 +237,7 @@ export function DepositSheet({ visible, onClose }: Props) {
     }
     // Already guaranteed by check 2; restated so the type narrows.
     if (!selectedAccount) return;
+    submitting.current = true;
     try {
       await createDeposit.mutateAsync({
         amount: numericAmount,
@@ -250,6 +253,8 @@ export function DepositSheet({ visible, onClose }: Props) {
       const message = err instanceof ApiError ? err.message : t.wallet.depositFailure;
       setError(message);
       announce(message);
+    } finally {
+      submitting.current = false;
     }
   };
 

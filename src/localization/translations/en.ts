@@ -66,6 +66,19 @@ export const en = {
     profile: "Profile",
   },
   auth: {
+    deviceSwitch: {
+      title: "Switch to this phone?",
+      action: "Sign in on phone",
+      here: "This phone",
+      app: "Other phone",
+      website: "Website",
+      other: "Other device",
+      mobile: "Signing in here will sign you out of MyanFlix on your other phone.",
+      web: "Signing in here will sign you out of the MyanFlix website.",
+      unknown: "Signing in here will sign you out of MyanFlix on your other device.",
+      expired: "This sign-in expired or your session changed. Please sign in again.",
+      failed: "Couldn’t confirm the switch. Check your connection and try again.",
+    },
     login: {
       title: "Welcome back",
       subtitle: "Sign in with your phone number.",

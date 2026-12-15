@@ -11,7 +11,7 @@ export const subscriptionsService = {
     return subscriptionsApi.getStatus(options);
   },
 
-  async subscribe(planId: string) {
-    return subscriptionsApi.subscribe(planId);
+  async subscribe(planId: string, expectedExpiryMs: number) {
+    return subscriptionsApi.subscribe(planId, expectedExpiryMs);
   },
 };

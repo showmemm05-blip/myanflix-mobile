@@ -1,8 +1,13 @@
-import { authApi } from "@/api/auth.api";
+import { authApi, type AuthTokens } from "@/api/auth.api";
 import { usersApi } from "@/api/users.api";
 import { tokenStore } from "@/services/token-store";
 import { profileService } from "@/services/profile.service";
 import type { AppUser, OtpPurpose } from "@/types/user";
+
+async function acceptSession(tokens: AuthTokens): Promise<AppUser> {
+  await tokenStore.setTokens(tokens.accessToken, tokens.refreshToken);
+  return profileService.getProfile();
+}
 
 export const authService = {
   checkPhoneExists(phone: string) {
@@ -19,14 +24,15 @@ export const authService = {
     return authApi.requestOtp(phone, purpose);
   },
 
-  /** The moment the session actually starts — verifying the code either logs into an existing account or creates one. */
   async verifyOtp(phone: string, code: string, password?: string, stepToken?: string): Promise<AppUser> {
-    const result = await authApi.verifyOtp(phone, code, password, stepToken);
-    await tokenStore.setTokens(result.accessToken, result.refreshToken);
-    // Only the tokens are persisted. The user is held in the auth store and
-    // re-fetched on cold start, so there is nothing to write to SecureStore.
-    return profileService.getProfile();
+    return acceptSession(await authApi.verifyOtp(phone, code, password, stepToken));
   },
+
+  async confirmSwitch(switchToken: string): Promise<AppUser> {
+    return acceptSession(await authApi.confirmSwitch(switchToken));
+  },
+
+  cancelSwitch: authApi.cancelSwitch,
 
   /** Opens no session: the user signs in afterwards with the new password. */
   async resetPassword(phone: string, code: string, newPassword: string): Promise<void> {

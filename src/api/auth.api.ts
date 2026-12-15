@@ -1,5 +1,21 @@
 import { apiClient } from "@/api/client";
+import { ApiError } from "@/utils/errors";
 import type { AuthUser, OtpPurpose } from "@/types/user";
+
+export interface SessionSwitch {
+  currentPlatform: "WEB" | "MOBILE" | "UNKNOWN";
+  switchToken: string;
+}
+
+export function pendingSessionSwitch(error: unknown): SessionSwitch | null {
+  if (!(error instanceof ApiError) || error.code !== "SESSION_SWITCH_REQUIRED") return null;
+  const { switchToken, currentPlatform } = error.extra ?? {};
+  if (typeof switchToken !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(switchToken)) return null;
+  return {
+    switchToken,
+    currentPlatform: currentPlatform === "WEB" || currentPlatform === "MOBILE" ? currentPlatform : "UNKNOWN",
+  };
+}
 
 export interface AuthTokens {
   accessToken: string;
@@ -43,6 +59,18 @@ function exactRequestOtpBody<
 }
 
 export const authApi = {
+  confirmSwitch(switchToken: string) {
+    return apiClient.post<OtpVerifyResponse>(
+      "/auth/session-switch/confirm", { switchToken }, { skipAuth: true },
+    );
+  },
+
+  cancelSwitch(switchToken: string) {
+    return apiClient.post<{ cancelled: true }>(
+      "/auth/session-switch/cancel", { switchToken }, { skipAuth: true },
+    );
+  },
+
   checkPhoneExists(phone: string) {
     return apiClient.post<{ exists: boolean }>("/auth/phone/check", { phone }, { skipAuth: true });
   },

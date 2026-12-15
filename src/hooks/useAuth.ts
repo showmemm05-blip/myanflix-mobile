@@ -51,6 +51,13 @@ export function useAuth() {
     [setUser],
   );
 
+  const confirmSwitch = useCallback(
+    async (switchToken: string) => {
+      setUser(await authService.confirmSwitch(switchToken));
+    },
+    [setUser],
+  );
+
   /**
    * "Forgot password": sets a new password with a code from `requestOtp`.
    * Opens no session — the user signs in afterwards with the new password.
@@ -93,6 +100,8 @@ export function useAuth() {
     verifyPassword,
     requestOtp,
     verifyOtp,
+    confirmSwitch,
+    cancelSwitch: authService.cancelSwitch,
     resetPassword,
     deleteAccount,
     logout,
