@@ -46,8 +46,24 @@ let accessTokenCache: string | null | undefined;
  * deleted it.
  */
 let writeGeneration = 0;
+// Only a login or logout changes the account. A refresh keeps its identity.
+let sessionGeneration = 0;
+let writes = Promise.resolve();
+
+// A slow SecureStore write must finish before the next logout or sign-in.
+function persist(work: () => Promise<unknown>[]) {
+  const next = writes.then(async () => {
+    const results = await Promise.allSettled(work());
+    const failure = results.find((r) => r.status === "rejected");
+    if (failure?.status === "rejected") throw failure.reason;
+  });
+  writes = next.catch(() => {});
+  return next;
+}
 
 export const tokenStore = {
+  generation: () => writeGeneration,
+  session: () => sessionGeneration,
   async getAccessToken(): Promise<string | null> {
     if (accessTokenCache !== undefined) return accessTokenCache;
     const generation = writeGeneration;
@@ -61,6 +77,7 @@ export const tokenStore = {
   },
 
   async getRefreshToken(): Promise<string | null> {
+    await writes;
     return SecureStore.getItemAsync(REFRESH_TOKEN_KEY);
   },
 
@@ -68,15 +85,16 @@ export const tokenStore = {
   // cached user blob: authStore's contract is that the source of truth on cold
   // start is these tokens plus a fresh GET /users/me, so a serialised copy
   // would only ever be written, never read.
-  async setTokens(accessToken: string, refreshToken: string): Promise<void> {
+  async setTokens(accessToken: string, refreshToken: string, source: "login" | "refresh" = "login"): Promise<void> {
     // Cache FIRST, before the awaits: a rotation revokes the previous refresh
     // token the instant the server answers, so from this line on the old access
     // token is dead and no concurrent request may still be handed it. If the
     // keystore write below then fails, the session still works for this run and
     // the next cold start simply finds no token.
     accessTokenCache = accessToken;
+    if (source === "login") sessionGeneration += 1;
     writeGeneration += 1;
-    await Promise.all([
+    await persist(() => [
       SecureStore.setItemAsync(ACCESS_TOKEN_KEY, accessToken),
       SecureStore.setItemAsync(REFRESH_TOKEN_KEY, refreshToken),
     ]);
@@ -89,8 +107,9 @@ export const tokenStore = {
     // that cannot fail, so even a throwing SecureStore leaves this process
     // unable to authenticate another request.
     accessTokenCache = null;
+    sessionGeneration += 1;
     writeGeneration += 1;
-    await Promise.all([
+    await persist(() => [
       SecureStore.deleteItemAsync(ACCESS_TOKEN_KEY),
       SecureStore.deleteItemAsync(REFRESH_TOKEN_KEY),
       // Migration only: versions before this one wrote a user blob here that

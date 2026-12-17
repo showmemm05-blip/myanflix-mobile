@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import {
+  Alert,
   Pressable,
   ScrollView,
   SectionList,
@@ -35,6 +36,7 @@ import { useSubscriptionStatus } from "@/hooks/useSubscription";
 import { theme } from "@/theme";
 import type { RootStackParamList } from "@/navigation/types";
 import {
+  deviceId,
   enqueue,
   library,
   pause,
@@ -139,7 +141,7 @@ function DownloadPoster({
 }
 
 export function OfflineLibrary({ route, navigation }: LibraryProps) {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const d = t.downloads;
   const selection = route.params;
   const owner = useDownloadOwner();
@@ -179,10 +181,13 @@ export function OfflineLibrary({ route, navigation }: LibraryProps) {
       items.filter((item) => item.reserved ?? !!item.version).length,
     ],
     enabled: !!onlineUser && !!owner,
-    queryFn: ({ signal }) =>
-      apiClient.get<{ items: unknown[]; limit: number }>("/downloads/me", {
-        signal,
-      }),
+    queryFn: async ({ signal }) => {
+      const [local, slots] = await Promise.all([
+        deviceId(),
+        apiClient.get<{ items: {movieId:string;deviceId:string;movie:{title:string};createdAt:string}[]; limit: number }>("/downloads/me", { signal }),
+      ]);
+      return { ...slots, local };
+    },
     staleTime: 0,
   });
   const qualities = (options.data?.qualities ?? [])
@@ -464,6 +469,21 @@ export function OfflineLibrary({ route, navigation }: LibraryProps) {
                 .replace("{limit}", String(usage.data.limit))}
             </ThemedText>
           )}
+          {usage.data?.items.filter((slot) => slot.deviceId !== usage.data?.local || !items.some((i) => i.movieId === slot.movieId)).map((slot) => {
+            const label = language === "mm" ? "နေရာလွှတ်ရန်" : "Free slot";
+            return <Pressable key={slot.deviceId+slot.movieId} accessibilityRole="button" style={styles.row}
+              onPress={() => Alert.alert(slot.movie.title,
+                language === "mm" ? "နေရာလွှတ်မလား။ အခြားစက်ထဲကဖိုင်ကို မဖျက်ပါ။" : "Free this slot? Files on another device will stay there.",
+                [{ text:t.common.cancel, style:"cancel" },{ text:label, onPress:async () => {
+                  try {
+                    await apiClient.delete("/downloads/"+slot.movieId+"/"+slot.deviceId);
+                    await usage.refetch();
+                  } catch { Alert.alert(d.limit); }
+                }}])}>
+              <ThemedText variant="body" numberOfLines={1} style={styles.title}>{slot.movie.title} · {new Date(slot.createdAt).toLocaleDateString()}</ThemedText>
+              <ThemedText variant="muted" color={theme.colors.textMuted}>{label}</ThemedText>
+            </Pressable>;
+          })}
         </ScrollView>
       </BottomSheet>
       <ConfirmDialog

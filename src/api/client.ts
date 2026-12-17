@@ -142,7 +142,9 @@ const UNREACHABLE_MESSAGE = "Unable to reach the server. Check your connection."
  * session; the second keeps both tokens so the next attempt can still succeed.
  */
 async function refreshAccessToken(): Promise<RefreshOutcome> {
+  const generation = tokenStore.generation();
   const refreshToken = await tokenStore.getRefreshToken();
+  if (generation !== tokenStore.generation()) return { kind: "unreachable" };
   // Nothing to refresh with: the session is gone, not unreachable.
   if (!refreshToken) return { kind: "rejected" };
 
@@ -168,13 +170,15 @@ async function refreshAccessToken(): Promise<RefreshOutcome> {
     outcome = classifyRefreshFailure(isAxiosError(err) ? (err.response?.status ?? null) : null);
   }
 
+  if (generation !== tokenStore.generation()) return { kind: "unreachable" };
   if (outcome.kind === "refreshed") {
     // Always persist the pair together — the old refresh token is revoked
     // the instant this call succeeds, so never store the new access token
     // without also storing the new refresh token that replaces it. A failed
     // keystore write still leaves the new access token in memory
     // (token-store caches it first), so this run keeps working.
-    await tokenStore.setTokens(outcome.accessToken, outcome.refreshToken).catch(() => {});
+    await tokenStore.setTokens(outcome.accessToken, outcome.refreshToken, "refresh").catch(() => {});
+    if (generation + 1 !== tokenStore.generation()) return { kind: "unreachable" };
   }
   return outcome;
 }
@@ -203,11 +207,25 @@ async function request<T>(
   options: RequestOptions & Pick<AxiosRequestConfig, "method"> = {},
 ): Promise<T> {
   try {
+    const session = tokenStore.session();
     const token = options.skipAuth ? null : await tokenStore.getAccessToken();
+    if (!options.skipAuth && session !== tokenStore.session()) {
+      throw new ApiError("Session changed. Retry the request.", 409);
+    }
     let response = await performRequest<T>(path, options, token);
 
     if (response.status === 401 && !options.skipAuth) {
-      const outcome = await refreshSession();
+      const current = await tokenStore.getAccessToken();
+      if (session !== tokenStore.session()) {
+        throw new ApiError("Session changed. Retry the request.", 409);
+      }
+      // A second request may have already refreshed this same session.
+      const outcome = current && token !== current
+        ? { kind: "refreshed" as const, accessToken: current }
+        : await refreshSession();
+      if (session !== tokenStore.session()) {
+        throw new ApiError("Session changed. Retry the request.", 409);
+      }
 
       if (outcome.kind === "refreshed") {
         response = await performRequest<T>(path, options, outcome.accessToken);

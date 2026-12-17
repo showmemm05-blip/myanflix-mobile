@@ -66,7 +66,7 @@ const idle: Transfer = {
 export const transfer = create<Transfer>(() => idle);
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 let installation: Promise<string> | undefined;
-function deviceId() {
+export function deviceId() {
   return (installation ??= (async () => {
     const stored = await SecureStore.getItemAsync("offline_device");
     if (stored) return stored;
