@@ -115,6 +115,7 @@ export function AuthorsListScreen({ navigation }: Props) {
         {countLabel ? (
           <ThemedText
             variant="caption"
+            weight="semibold"
             tabular
             color={theme.colors.textFaint}
             numberOfLines={2}

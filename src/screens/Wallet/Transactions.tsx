@@ -58,7 +58,7 @@ import { useLanguage } from "@/localization/LanguageProvider";
 import { useWalletPrefsStore } from "@/store/walletPrefsStore";
 import { dayLabel, positionIn, withDayHeaders, type DayListItem } from "@/utils/walletDates";
 import { matchesDeposit, matchesLedger, matchesWithdrawal } from "@/utils/walletFilters";
-import { theme } from "@/theme";
+import { theme, typeLineHeight } from "@/theme";
 import type { WalletStackParamList } from "@/navigation/types";
 import type { RequestListParams } from "@/types/api";
 import type { Deposit } from "@/types/deposit";
@@ -82,8 +82,6 @@ const PINNED_MAX_SHARE = 0.4;
 const BACK_ROW = 6 + theme.layout.minTouch + 6;
 /** The large title's font-scale cap (its maxFontSizeMultiplier). */
 const TITLE_MAX_SCALE = 1.4;
-/** ThemedText's extra line height for Burmese. */
-const MYANMAR_LINE_BONUS = 4;
 /** Search (56pt field + 16pt above and below) + the 48pt tab track, until measured. */
 const PINNED_REST_ESTIMATE = 56 + 2 * 16 + 48;
 
@@ -488,10 +486,8 @@ export function TransactionsScreen({ navigation }: Props) {
   const [pinnedRest, setPinnedRest] = useState(PINNED_REST_ESTIMATE);
   const onPinnedRestLayout = (event: LayoutChangeEvent) => setPinnedRest(event.nativeEvent.layout.height);
   const largeTitleHeight =
-    Math.ceil(
-      (theme.type.display.lineHeight + (language === "mm" ? MYANMAR_LINE_BONUS : 0)) *
-        Math.min(layout.fontScale, TITLE_MAX_SCALE),
-    ) + theme.spacing.xs;
+    Math.ceil(typeLineHeight("display", language === "mm") * Math.min(layout.fontScale, TITLE_MAX_SCALE)) +
+    theme.spacing.xs;
   const compactTitle = insets.top + BACK_ROW + largeTitleHeight + pinnedRest > windowHeight * PINNED_MAX_SHARE;
 
   const columnMargin = layout.columnMargin(LIST_MAX_WIDTH);
@@ -559,7 +555,7 @@ export function TransactionsScreen({ navigation }: Props) {
           {compactTitle ? (
             <>
               <ThemedText
-                weight="extrabold"
+                variant="compactTitle"
                 numberOfLines={1}
                 accessibilityRole="header"
                 maxFontSizeMultiplier={TITLE_MAX_SCALE}
@@ -643,7 +639,7 @@ const styles = StyleSheet.create({
   },
   title: { marginTop: theme.spacing.xs, paddingHorizontal: ROW_INSET },
   /** The app bar's pushed-screen title (17pt ExtraBold, centred), for tight screens. */
-  compactTitle: { flex: 1, textAlign: "center", fontSize: 17 },
+  compactTitle: { flex: 1, textAlign: "center" },
   compactTitleSpacer: { width: theme.layout.minTouch },
   search: { paddingTop: theme.spacing.md, paddingBottom: theme.spacing.md, paddingHorizontal: ROW_INSET },
   list: { flex: 1 },

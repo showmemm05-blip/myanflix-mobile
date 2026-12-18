@@ -1,4 +1,4 @@
-import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { infiniteQueryOptions, keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { seriesService } from "@/services/series.service";
 import { SEARCH_MIN_LENGTH, SEARCH_STALE_TIME_MS, SUGGEST_LIMIT } from "@/hooks/useSearchTerm";
 import type { SeriesQuery } from "@/types/series";
@@ -60,16 +60,23 @@ export function useSeriesList(query: SeriesQuery = {}, options: SeriesListOption
  * reason: CategoryDetail opens on its MOVIES tab, and without it the series
  * pages would be pulled for a tab the user may never select.
  */
-export function useSeriesInfinite(query: SeriesQuery = {}, options: SeriesListOptions = {}) {
-  return useInfiniteQuery({
+export function seriesInfiniteOptions(query: SeriesQuery) {
+  return infiniteQueryOptions({
     queryKey: seriesInfiniteKey(query),
     queryFn: ({ pageParam, signal }) => seriesService.getSeries({ ...query, page: pageParam }, { signal }),
-    enabled: options.enabled ?? true,
     initialPageParam: 1,
     getNextPageParam: (lastPage, allPages) => {
       const loaded = allPages.reduce((count, page) => count + page.items.length, 0);
       return loaded < lastPage.total ? lastPage.page + 1 : undefined;
     },
+    staleTime: SEARCH_STALE_TIME_MS,
+  });
+}
+
+export function useSeriesInfinite(query: SeriesQuery = {}, options: SeriesListOptions = {}) {
+  return useInfiniteQuery({
+    ...seriesInfiniteOptions(query),
+    enabled: options.enabled ?? true,
     placeholderData: keepPreviousData,
     staleTime: options.staleTime ?? SEARCH_STALE_TIME_MS,
     ...(options.refetchOnWindowFocus !== undefined ? { refetchOnWindowFocus: options.refetchOnWindowFocus } : {}),
@@ -95,7 +102,7 @@ export function useSeriesSuggestions(term: string, enabled: boolean) {
   return useQuery({
     queryKey: seriesSuggestKey(term),
     queryFn: ({ signal }) =>
-      seriesService.getSeries({ search: term, limit: SUGGEST_LIMIT, sort: "relevance" }, { signal }),
+      seriesService.getSeries({ search: term, searchContext: "preview", limit: SUGGEST_LIMIT, sort: "relevance" }, { signal }),
     enabled: enabled && term.length >= SEARCH_MIN_LENGTH,
     // Holds the previous term's rows while the next term loads, so the list
     // morphs instead of flashing back to skeletons on every keystroke.

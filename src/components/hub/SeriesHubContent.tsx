@@ -32,6 +32,7 @@ import type { HubScroll } from "@/components/hub/useHubScroll";
 import type { SeriesMediaResults } from "@/components/hub/useMediaResults";
 import { useMediaTabNavigation } from "@/components/hub/mediaTabNavigation";
 import { useEpisodes, usePlayerEpisodes, useSeriesFacets, useSeriesInfinite, useSeriesList } from "@/hooks/useSeries";
+import { seriesRecommendationsKey, useSeriesRecommendations } from "@/hooks/useSeriesRecommendations";
 import { useCategories } from "@/hooks/useCategories";
 import { useSubscriptionStatus } from "@/hooks/useSubscription";
 import { useToggleWatchlist, useWatchlist } from "@/hooks/useWatchlist";
@@ -76,7 +77,7 @@ const GENRE_SHELVES = 10;
  */
 const BROWSE_STALE_TIME_MS = 5 * 60_000;
 /**
- * ONE request feeds the browse hero, Recently added and the category shelf
+ * ONE request feeds the guest hero, Recently added and the category shelf
  * — and the unfiltered results view too, because that view sends no `sort`
  * (recentlyAdded is the server's default) and so is this very key.
  * (CategoryDetail's Series tab sends a categoryId, so it has its own key.)
@@ -236,12 +237,10 @@ function resultsTitle(
  * hub's model (browse → genre → titles → more by themselves) over what the
  * series API can honestly answer: no popularity or rating sort.
  *
- * BROWSE: the hero — the five newest series with at least one episode,
- * those with art first; NEW from createdAt, PREMIUM/FREE, "N seasons · N
- * episodes" and the main button ("Resume S1 E3" / "Play S1 E1" by
- * SeriesDetails' rule, or the gold Subscribe when the show is locked; the
- * episode facts are fetched for the slide ON SCREEN only, once per visit) —
- * then New releases (release year), Recently added, Free to watch, the
+ * BROWSE: five personal picks with the same tappable poster and See all
+ * as Movies. The newest shows with episodes are the fallback, with Play,
+ * Resume or Subscribe. Only those action slides need episode progress.
+ * Below the hero are New releases (release year), Recently added, Free to watch, the
  * category shelf (picked from, and filled from, the newest page already in
  * hand — no request of its own, so it has no See all) and the genre shelves
  * (GET /series/facets), each asking for its series as it scrolls into view.
@@ -274,9 +273,13 @@ export const SeriesHubContent = memo(function SeriesHubContent({ active, scroll,
 
   /* ---- navigation ---- */
   const openSeries = useCallback(
-    (series: Pick<SeriesListItem, "id">) => navigation.navigate("SeriesDetails", { seriesId: series.id }),
+    (series: Pick<SeriesListItem, "id">) => {
+      if (!navigation.isFocused()) return;
+      navigation.navigate("SeriesDetails", { seriesId: series.id });
+    },
     [navigation],
   );
+  const openRecommendations = useCallback(() => navigation.navigate("SeriesRecommendations"), [navigation]);
   const playEpisode = useCallback(
     (episodeId: string) => navigation.navigate("Player", { movieId: episodeId }),
     [navigation],
@@ -290,6 +293,12 @@ export const SeriesHubContent = memo(function SeriesHubContent({ active, scroll,
 
   /* ---- the shared data ---- */
   const { filters, showResults, categoryId, languagePick } = results;
+  const recommendations = useSeriesRecommendations(active && !showResults);
+  const personalPicks = !showResults && isAuthenticated ? recommendations.data?.pages[0]?.items : undefined;
+  const personalized = !!personalPicks?.length;
+  // A final playback save can defer the first request. A deferred feed isn't an empty one.
+  const waitingForPicks = !showResults && isAuthenticated && recommendations.isPending && !recommendations.isPaused;
+  const heroLabel = personalized ? t.hub.youMayLikeSeries : t.hubs.series.featured;
   const baseQuery = useSeriesInfinite(BASE_QUERY, { staleTime: BROWSE_STALE_TIME_MS });
   const firstPage = baseQuery.data?.pages[0]?.items;
   const facetsQuery = useSeriesFacets();
@@ -326,19 +335,22 @@ export const SeriesHubContent = memo(function SeriesHubContent({ active, scroll,
   /** First page only, so the slides never change under the user as the grid pulls more pages. */
   const selectionHeroPage = genreHeroQuery.data?.pages[0]?.items;
 
-  /* ---- the hero's titles: browse → the newest; a genre / category → its newest ---- */
+  /* Keep the server's watched-last order intact, even for shows without artwork. */
   const heroSource = showResults ? (hasSelection && !genreHeroLoading ? selectionHeroPage : undefined) : firstPage;
   const heroSeries = useMemo(
-    () =>
-      featureNewest(
+    () => {
+      if (waitingForPicks) return [];
+      if (personalPicks?.length) return personalPicks.slice(0, HERO_COUNT);
+      return featureNewest(
         // A slide whose main button has nothing to play is no feature. The
         // count also includes drafts and uploads still processing, so a slide
         // can still turn out empty: its facts then show "No episodes yet".
         (heroSource ?? []).filter((series) => series.episodeCount > 0),
         (series) => !!(series.posterUrl ?? series.coverUrl),
         HERO_COUNT,
-      ),
-    [heroSource],
+      );
+    },
+    [heroSource, personalPicks, waitingForPicks],
   );
 
   /* ---- the episode facts of the slide on screen ---- */
@@ -354,7 +366,10 @@ export const SeriesHubContent = memo(function SeriesHubContent({ active, scroll,
    */
   const [settled, setSettled] = useState<ReadonlySet<string>>(() => new Set());
 
-  const onScreen = heroSeries[activeIndex] ?? null;
+  // Recommendations already include the published episode count. Don't fetch
+  // a playback target for every swipe, or while the ranking is loading.
+  const needsPlayback = !personalized && !waitingForPicks;
+  const onScreen = active && needsPlayback ? heroSeries[activeIndex] ?? null : null;
   // Until a signed-in viewer's subscription is known, a premium show could go
   // either way — wait rather than ask the wrong endpoint.
   const activeSource: WatchSource | null =
@@ -445,11 +460,37 @@ export const SeriesHubContent = memo(function SeriesHubContent({ active, scroll,
     if (!episodesQuery.isFetching) setSettled((prev) => new Set(prev).add(`episodes:${episodesId}`));
   }, [episodesId, episodesQuery.data, episodesQuery.isFetching]);
 
+  const openShelf = useCallback(
+    (patch: Partial<SeriesFilters>) => results.open(() => ({ ...createSeriesFilters(), ...patch })),
+    [results.open],
+  );
+
   /* ---- the hero ---- */
   const slides = useMemo<HubHeroSlide[]>(
     () =>
       heroSeries.map((series) => {
         const isNew = isRecentlyAdded(series.createdAt);
+        const year = series.releaseYear > 0 ? series.releaseYear : null;
+        const openDetails = () => openSeries(series);
+        const slide: HubHeroSlide = {
+          key: series.id,
+          title: series.title,
+          imageUrl: series.posterUrl ?? series.coverUrl,
+          isNew,
+          accessType: series.accessType,
+          rating: series.rating > 0 ? series.rating : null,
+          blurb: localizedDescription(series, language) || null,
+          onOpen: openDetails,
+        };
+        if (personalized) {
+          return {
+            ...slide,
+            kicker: heroLabel,
+            onSeeAll: openRecommendations,
+            meta: [year, episodesLabel(series.episodeCount), series.genre || null],
+          };
+        }
+
         // A premium show while a signed-in viewer's subscription is still on
         // its way could go either way: neither the gold Subscribe (wrong for a
         // subscriber) nor an episode — a plain "Play" to the series page,
@@ -460,6 +501,7 @@ export const SeriesHubContent = memo(function SeriesHubContent({ active, scroll,
         const info = watchInfo[series.id];
         const target = canWatch ? (info?.target ?? null) : null;
         const resuming = canWatch && !!info?.resuming;
+        const status = resuming ? t.series.continueWatching : isNew ? t.browse.recentlyAdded : t.hubs.series.featured;
         // Known to hold nothing this viewer can open yet (its episodes are all
         // drafts or still processing, which `episodeCount` counts anyway).
         const nothingToPlay = canWatch && !!info && info.episodes === 0;
@@ -507,23 +549,16 @@ export const SeriesHubContent = memo(function SeriesHubContent({ active, scroll,
         // Drawn bold white, as the board draws "2 seasons · 10 episodes".
         const counts: HubHeroMetaStrong | null = countsText ? { text: countsText, strong: true } : null;
         return {
-          key: series.id,
-          title: series.title,
-          // The stage is portrait: the poster first, the cover if that is all there is.
-          imageUrl: series.posterUrl ?? series.coverUrl,
-          isNew,
-          accessType: series.accessType,
-          kicker: resuming ? t.series.continueWatching : isNew ? t.browse.recentlyAdded : t.hubs.series.featured,
-          rating: series.rating > 0 ? series.rating : null,
-          meta: [series.releaseYear > 0 ? series.releaseYear : null, counts, series.genre || null],
-          blurb: localizedDescription(series, language) || null,
+          ...slide,
+          kicker: status,
+          meta: [year, counts, series.genre || null],
           primary: {
             kind: locked ? "subscribe" : "play",
             label,
             // Pressed before the slide's episodes (or the viewer's access) are
             // known — a moment, on its first time round — the series page,
             // whose Play is right there.
-            onPress: locked ? openSubscribe : target ? () => playEpisode(target.id) : () => openSeries(series),
+            onPress: locked ? openSubscribe : target ? () => playEpisode(target.id) : openDetails,
             disabled: nothingToPlay,
             accessibilityLabel: spoken,
           },
@@ -534,7 +569,7 @@ export const SeriesHubContent = memo(function SeriesHubContent({ active, scroll,
           },
           info: {
             icon: "information-circle-outline",
-            onPress: () => openSeries(series),
+            onPress: openDetails,
             accessibilityLabel: t.hub.moreAbout.replace("{title}", series.title),
           },
         };
@@ -548,6 +583,9 @@ export const SeriesHubContent = memo(function SeriesHubContent({ active, scroll,
       t,
       language,
       episodesLabel,
+      personalized,
+      heroLabel,
+      openRecommendations,
       openSubscribe,
       playEpisode,
       openSeries,
@@ -654,10 +692,6 @@ export const SeriesHubContent = memo(function SeriesHubContent({ active, scroll,
     return [...top, ...genres.slice(0, 2), ...category, ...genres.slice(2)];
   }, [t, facetsQuery.data, rowCategory]);
 
-  const openShelf = useCallback(
-    (patch: Partial<SeriesFilters>) => results.open(() => ({ ...createSeriesFilters(), ...patch })),
-    [results.open],
-  );
   const renderShelf = useCallback(
     (shelf: SeriesShelf, index: number) => {
       const style = index === 0 ? styles.firstShelf : styles.shelf;
@@ -804,6 +838,7 @@ export const SeriesHubContent = memo(function SeriesHubContent({ active, scroll,
     () =>
       Promise.allSettled([
         queryClient.invalidateQueries({ queryKey: ["series"] }),
+        queryClient.invalidateQueries({ queryKey: seriesRecommendationsKey }),
         queryClient.invalidateQueries({ queryKey: ["categories"] }),
       ]),
     [queryClient],
@@ -829,14 +864,19 @@ export const SeriesHubContent = memo(function SeriesHubContent({ active, scroll,
         <HubBrowseList
           scroll={scroll}
           header={
-            <HubHero
-              slides={slides}
-              accessibilityLabel={t.hubs.series.featured}
-              empty={heroEmpty}
-              scrollY={scroll.scrollY}
-              onIndexChange={setActiveIndex}
-              paused={!active}
-            />
+            waitingForPicks ? (
+              <HubHeroSkeleton />
+            ) : (
+              <HubHero
+                slides={slides}
+                accessibilityLabel={heroLabel}
+                empty={heroEmpty}
+                scrollY={scroll.scrollY}
+                onIndexChange={needsPlayback ? setActiveIndex : undefined}
+                paused={!active}
+                pager={personalized ? "pills" : "segments"}
+              />
+            )
           }
           // An empty catalogue has nothing to put on a shelf: the empty hero alone.
           rows={anySeries ? shelves : NO_SHELVES}

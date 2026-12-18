@@ -98,7 +98,7 @@ const PersonCard = memo(function PersonCard({
       <ThemedText variant="muted" weight="bold" color={theme.colors.text} numberOfLines={2} style={styles.name}>
         {person.name}
       </ThemedText>
-      <ThemedText variant="label" weight="regular" tabular color={theme.colors.textFaint} style={styles.credits}>
+      <ThemedText variant="cardMeta" tabular style={styles.credits}>
         {credits}
       </ThemedText>
     </PressableScale>
@@ -199,7 +199,7 @@ export function ActorsListScreen({ navigation, route }: Props) {
   const listHeader = useMemo(
     () => (
       <View style={styles.countRow}>
-        <ThemedText variant="caption" tabular color={theme.colors.textFaint} accessibilityLiveRegion="polite">
+        <ThemedText variant="caption" weight="semibold" tabular color={theme.colors.textFaint} accessibilityLiveRegion="polite">
           {countLabel ?? ""}
         </ThemedText>
       </View>
@@ -355,7 +355,7 @@ const styles = StyleSheet.create({
   initials: { fontSize: 40, lineHeight: 56 },
   portraitScrim: { position: "absolute", left: 0, right: 0, bottom: 0, height: 40 },
   name: { marginTop: theme.spacing.sm },
-  credits: { marginTop: 2, letterSpacing: 0 },
+  credits: { marginTop: 2 },
   skeleton: { paddingTop: 22 },
   skeletonCount: { marginHorizontal: theme.layout.screenPadding },
   skeletonGrid: {

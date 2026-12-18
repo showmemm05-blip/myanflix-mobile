@@ -210,7 +210,7 @@ export function NotificationsScreen({ navigation }: Props) {
             <ThemedText variant="muted" color={theme.colors.textMuted} numberOfLines={2} style={styles.message}>
               {item.message}
             </ThemedText>
-            <ThemedText variant="caption" weight="regular" tabular color={theme.colors.textFaint} style={styles.date}>
+            <ThemedText variant="cardMeta" tabular style={styles.date}>
               {date}
             </ThemedText>
           </View>
@@ -413,7 +413,7 @@ const styles = StyleSheet.create({
    * 12pt — size only, so a my-MM date (Myanmar digits from
    * toLocaleDateString) keeps ThemedText's Burmese line-height bonus.
    */
-  date: { marginTop: theme.spacing.xs, fontSize: 12 },
+  date: { marginTop: theme.spacing.xs },
   skeletonList: { paddingHorizontal: theme.layout.screenPadding, paddingTop: 22 },
   skeletonRow: { flexDirection: "row", gap: 14, paddingTop: 18, paddingBottom: 14 },
   skeletonText: { flex: 1, paddingTop: 4 },

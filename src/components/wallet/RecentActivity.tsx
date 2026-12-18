@@ -218,7 +218,7 @@ export function RecentActivity({
           hitSlop={{ left: 8, right: 8 }}
           style={styles.seeAll}
         >
-          <ThemedText weight="extrabold" style={styles.seeAllText}>
+          <ThemedText variant="muted" weight="extrabold" color={theme.colors.link}>
             {t.common.seeAll}
           </ThemedText>
           <Ionicons name="chevron-forward" size={16} color={theme.colors.link} />
@@ -257,7 +257,6 @@ const styles = StyleSheet.create({
   },
   title: { flexShrink: 1 },
   seeAll: { flexDirection: "row", alignItems: "center", gap: 2, minHeight: theme.layout.minTouch },
-  seeAllText: { fontSize: 14, color: theme.colors.link },
   tabs: { marginTop: theme.spacing.sm },
   list: { marginTop: theme.spacing.sm },
 });

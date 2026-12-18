@@ -56,7 +56,7 @@ export const HistoryRow = memo(function HistoryRow({
       </PosterThumb>
 
       <View style={styles.info}>
-        <ThemedText variant="body" weight="extrabold" style={styles.title}>
+        <ThemedText variant="compactTitle">
           {entry.movieTitle}
         </ThemedText>
         {meta ? (
@@ -109,12 +109,6 @@ const styles = StyleSheet.create({
   /** The triangle's optical centre sits right of its box. */
   playGlyph: { marginLeft: 2 },
   info: { flex: 1, minWidth: 0, paddingTop: theme.spacing.xs },
-  /**
-   * WatchHistory: 17pt extra-bold — wraps rather than clipping a long title.
-   * Size only: ThemedText keeps the line height (+4 for Burmese) and drops
-   * tracking for Myanmar script, and a style override would undo both.
-   */
-  title: { fontSize: 17 },
   meta: { marginTop: 2 },
   left: { marginTop: 10 },
   bar: { marginTop: theme.spacing.sm },

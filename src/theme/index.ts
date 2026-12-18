@@ -236,12 +236,19 @@ export const theme = {
    * for the raw numbers directly only when you need to measure (e.g. reserving
    * space for a hero title). `weight` keys index `theme.font`.
    *
-   * Myanmar text is never letter-spaced and gets +4 line height (ThemedText).
+   * Myanmar text is never letter-spaced. See typeLineHeight for stacked marks.
    */
   type: {
     display: { fontSize: 34, lineHeight: 38, weight: "black", letterSpacing: -1 },
     title: { fontSize: 24, lineHeight: 30, weight: "extrabold", letterSpacing: -0.5 },
     section: { fontSize: 19, lineHeight: 26, weight: "extrabold", letterSpacing: -0.2 },
+    /** Compact bars and prominent list titles. */
+    compactTitle: { fontSize: 17, lineHeight: 24, weight: "extrabold", letterSpacing: 0 },
+    /** Primary actions. Tonal and secondary buttons can keep their lighter weight. */
+    button: { fontSize: 16, lineHeight: 23, weight: "extrabold", letterSpacing: 0 },
+    /** Poster grids, horizontal rails and the names under portrait tiles. */
+    cardTitle: { fontSize: 13, lineHeight: 18, weight: "bold", letterSpacing: 0 },
+    cardMeta: { fontSize: 12, lineHeight: 16, weight: "regular", letterSpacing: 0 },
     body: { fontSize: 15, lineHeight: 23, weight: "regular", letterSpacing: 0 },
     /** Quieter secondary copy — a notch under body. */
     muted: { fontSize: 14, lineHeight: 20, weight: "regular", letterSpacing: 0 },
@@ -392,3 +399,11 @@ export function withAlpha(color: string, value: number): string {
 }
 
 export type TypeVariant = keyof typeof theme.type;
+
+/** Use the same metrics for text and for screens that reserve space for it.
+ * Four extra points cover body copy. Large Myanmar titles need at least
+ * 1.4 times their size to keep stacked marks on adjacent lines apart. */
+export function typeLineHeight(role: TypeVariant, myanmar: boolean): number {
+  const { fontSize, lineHeight } = theme.type[role];
+  return myanmar ? Math.max(lineHeight + 4, Math.ceil(fontSize * 1.4)) : lineHeight;
+}

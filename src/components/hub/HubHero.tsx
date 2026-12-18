@@ -40,6 +40,7 @@ import { Button } from "@/components/ui/Button";
 import { PressableScale } from "@/components/ui/PressableScale";
 import { ThemedText } from "@/components/ui/ThemedText";
 import { AccessBadge } from "@/components/common/AccessBadge";
+import { GlassFace } from "@/components/layout/GlassFace";
 import { BookCover, bookCorners } from "@/components/books/BookCover";
 import { HubFallbackArt } from "@/components/hub/HubFallbackArt";
 import {
@@ -149,7 +150,7 @@ export interface HubHeroSlide {
   tags?: string[];
   /** The quiet line after the tags ("Recently added", "Featured", a category). Callers should always give one. */
   kicker?: string | null;
-  /** Places See All beside the kicker in a row above the title. */
+  /** Combines the collection name and See all into one pill above the title. */
   onSeeAll?: () => void;
   /** > 0 draws the gold star and the value first in the meta row. */
   rating?: number | null;
@@ -343,7 +344,6 @@ export function HubHero({
   const scrollRef = useRef<ScrollViewInstance>(null);
   const count = slides.length;
   const swipeOffset = useSharedValue(0);
-  const tiltArtwork = count > 1 && !reduceMotion && slides.some((slide) => slide.onOpenMovie);
   const trackSwipe = useAnimatedScrollHandler((event) => {
     swipeOffset.value = event.contentOffset.x;
   });
@@ -402,9 +402,11 @@ export function HubHero({
     [scrollY, scrollTop, minHeight, chromeHeight, windowHeight],
   );
 
-  /** The pager runs on its own at all. */
+  /** Both auto-advance and the poster tilt respect accessibility settings. */
   const autoplay = count > 1 && !reduceMotion && !screenReader;
-  /** …and is running right now. */
+  const tiltArtwork =
+    autoplay && variant === "poster" && !adCard && !bookCard &&
+    slides.some((slide) => slide.onOpenMovie || slide.onOpen);
   const visible = isFocused && appActive && !paused && !offscreen;
   const running = autoplay && visible && !touching;
 
@@ -505,7 +507,8 @@ export function HubHero({
    * height, the slide set), so it cannot oscillate; a new key starts over
    * from the board's height.
    */
-  const measureKey = `${width}|${minHeight}|${fontScale}|${language}|${topReserve}|${bottomReserve}|${slides.map((s) => s.key).join(",")}`;
+  // The same titles can switch from featured actions to the shorter recommendation layout.
+  const measureKey = `${width}|${minHeight}|${fontScale}|${language}|${topReserve}|${bottomReserve}|${pager}|${slides.map((s) => s.key).join(",")}`;
   const [tallest, setTallest] = useState({ key: measureKey, height: 0 });
   const measuredTallest = tallest.key === measureKey ? tallest.height : 0;
   const onSlideLayout = useCallback(
@@ -570,7 +573,7 @@ export function HubHero({
               index={i}
               count={count}
               active={i === current}
-              swipeOffset={tiltArtwork && !screenReader && slide.onOpenMovie ? swipeOffset : undefined}
+              swipeOffset={tiltArtwork && (slide.onOpenMovie || slide.onOpen) ? swipeOffset : undefined}
               expandArtwork={!reduceMotion && !screenReader}
               playArtMotion={slide.animateArt === true && i === current && visible && !reduceMotion && !screenReader}
               card={card}
@@ -732,6 +735,9 @@ const HeroSlide = memo(function HeroSlide({
 }: SlideProps) {
   const { t } = useLanguage();
   const cover = variant === "cover";
+  const centered = cover || !!slide.onSeeAll;
+  const compactPill = width < 370 && hasMyanmar(t.common.seeAll);
+  const pillType = compactPill ? "label" : "caption";
   const movieCard = card && !adCard && !bookCard;
   const moviePaddingEnd = movieTitleReserve > 0 ? movieTitleReserve + 19 : 16;
   const coverWidth = Math.round(Math.min(180, width * 0.46));
@@ -742,7 +748,26 @@ const HeroSlide = memo(function HeroSlide({
   const tags = slide.tags ?? [];
   const badge = slide.badge ?? null;
   const tagKicker = slide.onSeeAll ? null : slide.kicker;
-  const hasTagRow = !!badge || !!slide.isNew || !!slide.accessType || tags.length > 0 || !!tagKicker;
+  const statusTags = slide.isNew || slide.accessType || tags.length > 0 ? (
+    <>
+      {slide.isNew && (
+        <View style={[styles.tag, styles.tagNew]}>
+          <ThemedText variant="overline" color={theme.colors.onPrimary}>
+            {t.movie.newBadge.toUpperCase()}
+          </ThemedText>
+        </View>
+      )}
+      {slide.accessType && <AccessBadge accessType={slide.accessType} />}
+      {tags.map((tag) => (
+        <View key={tag} style={[styles.tag, styles.tagNeutral]}>
+          <ThemedText variant="overline" color={theme.colors.text}>
+            {tag.toUpperCase()}
+          </ThemedText>
+        </View>
+      ))}
+    </>
+  ) : null;
+  const hasTagRow = !!badge || (!slide.onSeeAll && !!statusTags) || !!tagKicker;
   // The carousel's name and "n of total" ride on the first thing a screen
   // reader meets in the slide — the tag row, or the title when there is none.
   const lead = count > 1 ? `${carouselLabel}, ${position}` : carouselLabel;
@@ -859,7 +884,7 @@ const HeroSlide = memo(function HeroSlide({
         ) : null}
 
         <View
-          style={[styles.copy, cover && styles.copyCentered]}
+          style={[styles.copy, centered && styles.copyCentered]}
           pointerEvents={opensBehindActions ? "box-none" : undefined}
         >
           {movieCard && (
@@ -877,21 +902,7 @@ const HeroSlide = memo(function HeroSlide({
             {hasTagRow && (
               <View style={[styles.tagRow, cover && styles.centerRow]} accessible accessibilityLabel={tagRowLabel}>
                 {badge ? <BadgeChip badge={badge} /> : null}
-                {slide.isNew ? (
-                  <View style={[styles.tag, styles.tagNew]}>
-                    <ThemedText variant="overline" color={theme.colors.onPrimary}>
-                      {t.movie.newBadge.toUpperCase()}
-                    </ThemedText>
-                  </View>
-                ) : null}
-                {slide.accessType ? <AccessBadge accessType={slide.accessType} /> : null}
-                {tags.map((tag) => (
-                  <View key={tag} style={[styles.tag, styles.tagNeutral]}>
-                    <ThemedText variant="overline" color={theme.colors.text}>
-                      {tag.toUpperCase()}
-                    </ThemedText>
-                  </View>
-                ))}
+                {!slide.onSeeAll && statusTags}
                 {tagKicker ? (
                   <ThemedText variant="caption" weight="semibold" color={theme.colors.textBody} style={styles.kicker}>
                     {tagKicker}
@@ -902,24 +913,23 @@ const HeroSlide = memo(function HeroSlide({
           </View>
 
           {slide.onSeeAll && (
-            <View style={styles.kickerRow} pointerEvents="box-none">
-              <View style={styles.kickerHeading} pointerEvents="none">
-                <ThemedText variant="label" weight="bold" color={theme.colors.text}>
-                  {slide.kicker}
-                </ThemedText>
-              </View>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`${carouselLabel}, ${t.common.seeAll}`}
-                onPress={slide.onSeeAll}
-                style={({ pressed }) => [styles.seeAll, pressed && styles.pressedStill]}
-              >
-                <ThemedText variant="caption" weight="semibold" color={theme.colors.text} style={styles.seeAllLabel}>
+            <PressableScale
+              accessibilityLabel={`${carouselLabel}, ${t.common.seeAll}`}
+              onPress={slide.onSeeAll}
+              style={[styles.collectionPill, compactPill && styles.compactCollectionPill]}
+              dimOnPress
+            >
+              <GlassFace radius={theme.radius.pill} solid />
+              <ThemedText variant={pillType} weight="bold" color={theme.colors.text} style={styles.pillText}>
+                {slide.kicker ?? carouselLabel}
+              </ThemedText>
+              <View style={[styles.seeAll, compactPill && styles.compactSeeAll]}>
+                <ThemedText variant={pillType} weight="bold" color={theme.colors.onPlay} style={styles.pillText}>
                   {t.common.seeAll}
                 </ThemedText>
-                <Ionicons name="chevron-forward" size={15} color={theme.colors.text} />
-              </Pressable>
-            </View>
+                <Ionicons name="arrow-forward" size={compactPill ? 13 : 15} color={theme.colors.onPlay} />
+              </View>
+            </PressableScale>
           )}
 
           <View pointerEvents={opensBehindActions ? "none" : undefined}>
@@ -935,21 +945,21 @@ const HeroSlide = memo(function HeroSlide({
                 card && (myanmarTitle ? styles.cardTitleMyanmar : styles.cardTitleLatin),
                 (movieCard || bookCard) && !myanmarTitle && styles.spotlightTitleLatin,
                 adCard && !myanmarTitle && styles.adTitleLatin,
-                cover && styles.centerText,
+                centered && styles.centerText,
                 (!hasTagRow || slide.onSeeAll) && styles.titleFirst,
               ]}
             >
               {slide.title}
             </ThemedText>
 
-            <MetaRow slide={slide} centered={cover} compact={bookCard} />
+            <MetaRow slide={slide} centered={centered} compact={bookCard} badges={slide.onSeeAll ? statusTags : null} />
 
             {slide.blurb ? (
               <ThemedText
                 variant="muted"
                 color={theme.colors.textMuted}
                 numberOfLines={slide.blurbLines ?? 2}
-                style={[styles.blurb, cover && styles.centerText]}
+                style={[styles.blurb, centered && styles.centerText]}
               >
                 {slide.blurb}
               </ThemedText>
@@ -1035,15 +1045,21 @@ function PromoArtwork({ playing, children }: { playing: boolean; children: React
   return <Animated.View style={[StyleSheet.absoluteFill, motion]}>{children}</Animated.View>;
 }
 
-function MetaRow({ slide, centered, compact }: { slide: HubHeroSlide; centered: boolean; compact: boolean }) {
+function MetaRow({ slide, centered, compact, badges }: {
+  slide: HubHeroSlide;
+  centered: boolean;
+  compact: boolean;
+  badges: ReactNode;
+}) {
   const parts = (slide.meta ?? []).filter(
     (part): part is string | number | HubHeroMetaStrong =>
       part !== null && part !== undefined && (typeof part === "object" ? part.text : `${part}`).length > 0,
   );
   const rating = slide.rating && slide.rating > 0 ? slide.rating : null;
-  if (!rating && !slide.metaLead && parts.length === 0) return null;
+  if (!badges && !rating && !slide.metaLead && parts.length === 0) return null;
   return (
     <View style={[styles.metaRow, centered && styles.centerRow, compact && styles.metaRowCompact]}>
+      {badges}
       {slide.metaLead ? (
         <View style={styles.metaStrong}>
           <Ionicons name={slide.metaLead.icon} size={14} color={theme.colors.text} />
@@ -1243,7 +1259,7 @@ function PrimaryAction({ primary, style }: { primary: HubHeroPrimary; style?: St
         <Ionicons name={primary.kind === "read" ? "book-outline" : "play"} size={20} color={look.ink} />
       )}
       <View style={[styles.primaryText, !sub && styles.primaryTextSingle]}>
-        <ThemedText weight="extrabold" color={look.ink} numberOfLines={2} style={styles.primaryLabel}>
+        <ThemedText variant="button" color={look.ink} numberOfLines={2} style={styles.primaryLabel}>
           {primary.label}
         </ThemedText>
         {sub ? (
@@ -1395,16 +1411,34 @@ const styles = StyleSheet.create({
   tagNew: { backgroundColor: theme.colors.primary },
   tagNeutral: { backgroundColor: theme.colors.tonalStrong },
   kicker: { flexShrink: 1 },
-  kickerRow: { flexDirection: "row", alignItems: "center", gap: theme.spacing.sm },
-  kickerHeading: { flex: 1 },
+  collectionPill: {
+    alignSelf: "center",
+    flexDirection: "row",
+    alignItems: "center",
+    maxWidth: "100%",
+    minHeight: theme.layout.minTouch,
+    marginBottom: 12,
+    paddingStart: 16,
+    paddingEnd: 6,
+    paddingVertical: 6,
+    gap: 12,
+    borderRadius: theme.radius.pill,
+  },
+  compactCollectionPill: { paddingStart: 10, paddingEnd: 4, gap: 6 },
   seeAll: {
     flexDirection: "row",
     alignItems: "center",
+    justifyContent: "center",
     gap: theme.spacing.xs,
-    minHeight: theme.layout.minTouch,
+    minHeight: 32,
+    paddingHorizontal: 12,
+    paddingVertical: 4,
     maxWidth: "50%",
+    borderRadius: theme.radius.pill,
+    backgroundColor: theme.colors.play,
   },
-  seeAllLabel: { flexShrink: 1, textAlign: "right" },
+  compactSeeAll: { paddingHorizontal: 7, gap: 2 },
+  pillText: { flexShrink: 1, textAlign: "center" },
   title: { marginTop: 10, fontSize: TITLE_SIZE },
   titleFirst: { marginTop: 0 },
   titleLatin: { lineHeight: TITLE_LINE, letterSpacing: -1.4 },
@@ -1434,7 +1468,7 @@ const styles = StyleSheet.create({
   },
   primaryText: { flexShrink: 1 },
   primaryTextSingle: { alignItems: "center" },
-  primaryLabel: { fontSize: 16, textAlign: "left" },
+  primaryLabel: { textAlign: "left" },
   secondary: { minHeight: 52 },
   toggle: {
     flexDirection: "row",

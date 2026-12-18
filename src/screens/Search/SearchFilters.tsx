@@ -234,7 +234,7 @@ function SeriesFiltersEditor({ term, onDone }: EditorProps) {
   const patch = (partial: Partial<SeriesFilters>) => setDraft((current) => ({ ...current, ...partial }));
 
   const facets = useSeriesFacets();
-  const countQuery = useSeriesList({ search: term || undefined, ...seriesFiltersToQuery(draft), limit: 1 });
+  const countQuery = useSeriesList({ search: term || undefined, searchContext: "preview", ...seriesFiltersToQuery(draft), limit: 1 });
 
   const apply = () => {
     setSeriesFilters(draft);
@@ -655,14 +655,14 @@ function FiltersFooter({
       >
         {counting ? (
           <>
-            <ThemedText weight="extrabold" color={theme.colors.onPrimary} numberOfLines={1} style={styles.counting}>
+            <ThemedText variant="button" color={theme.colors.onPrimary} numberOfLines={1} style={styles.counting}>
               {t.search.showResultsUnknown}
             </ThemedText>
             <CountingDots />
           </>
         ) : (
           <ThemedText
-            weight="extrabold"
+            variant="button"
             tabular
             color={theme.colors.onPrimary}
             numberOfLines={2}
@@ -754,8 +754,8 @@ const styles = StyleSheet.create({
   },
   applyPressed: { transform: [{ scale: 0.96 }] },
   applyPressedStill: { opacity: 0.8 },
-  applyLabel: { fontSize: 16, textAlign: "center", flexShrink: 1 },
-  counting: { fontSize: 16, opacity: 0.75, flexShrink: 1 },
+  applyLabel: { textAlign: "center", flexShrink: 1 },
+  counting: { opacity: 0.75, flexShrink: 1 },
   dots: { flexDirection: "row", gap: 4 },
   dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: theme.colors.onPrimary },
 });

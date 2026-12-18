@@ -38,7 +38,7 @@ import { languageLabel, pickEdition } from "@/utils/bookLanguages";
 import { theme } from "@/theme";
 import type { BookAuthorListItem } from "@/api/bookAuthors.api";
 import type { BookCategory } from "@/api/bookCategories.api";
-import type { Book, BookChapterSummary, BookEdition, BookReadingProgress, BookType } from "@/types/book";
+import type { Book, BookChapterSummary, BookEdition, BookQuery, BookReadingProgress, BookType } from "@/types/book";
 
 interface Props {
   /**
@@ -165,6 +165,31 @@ function SignedOut() {
   );
 }
 
+/** A complete first page already has the same visibility and newest-first order as the shelves. */
+function useBookShelf(
+  library: Book[] | undefined,
+  { categoryId, type, language }: Pick<BookQuery, "categoryId" | "type" | "language">,
+  enabled: boolean,
+) {
+  const query = useBooksList(
+    { categoryId, type, language, limit: SHELF_LIMIT },
+    { enabled: enabled && !library, staleTime: BROWSE_STALE_TIME_MS },
+  );
+  const local = useMemo(() => {
+    if (!library || !enabled) return null;
+    const matches = library.filter(
+      (book) =>
+        (!categoryId || book.categories.some((c) => c.id === categoryId)) &&
+        (!type || book.type === type) &&
+        (!language || book.languages.includes(language)),
+    );
+    return { items: matches.slice(0, SHELF_LIMIT), total: matches.length };
+  }, [library, enabled, categoryId, type, language]);
+  return local
+    ? { data: local, isPending: false, isError: false, refetch: query.refetch }
+    : query;
+}
+
 /**
  * The signed-in hub:
  *
@@ -174,7 +199,7 @@ function SignedOut() {
  *   featured flag; a book without one stands as BookCover's own no-image
  *   cover over a drawn backdrop, and an empty library gets the empty hero),
  *   each a 5:7 cover over its own blurred backdrop: NEW (createdAt within
- *   NEW_TITLE_WINDOW_DAYS), the format tag, the first category, author,
+ *   NEW_TITLE_WINDOW_DAYS), the collection pill, format, category, author,
  *   languages and readable chapters.
  *   The main button is "Start reading", or "Continue reading" with
  *   "Chapter N · P% read" under it — the reading progress of the ACTIVE
@@ -184,8 +209,9 @@ function SignedOut() {
  *   book category — Browse is the MOVIE taxonomy);
  * - New on the shelf (the same newest page), the two biggest book categories
  *   (GET /book-categories, by bookCount) as a banner shelf and a plain one,
- *   each filled by GET /books?categoryId (a too-thin one gives its place to
- *   the next category), "Text or scanned pages" (?type=EDITOR|PDF),
+ *   filled from the first page when it holds the entire catalog, otherwise
+ *   by category query (a thin shelf gives its place to the next category),
+ *   "Text or scanned pages" (?type=EDITOR|PDF),
  *   "Burmese or English" (?language=my|en) and the Authors rail
  *   (GET /book-authors, into AuthorDetails / AuthorsList); a shelf whose own
  *   request failed shows a Retry for just that request;
@@ -210,13 +236,15 @@ function BooksHub({ active, scroll, category: gridCategory, onCategoryChange: se
   // 5-minute window: "back to the app" no longer re-asks every loaded page
   // (pull-to-refresh and Retry still do — refetch ignores staleTime).
   const recentQuery = useBooksInfinite({ limit: LIST_PAGE_SIZE }, { staleTime: BROWSE_STALE_TIME_MS });
-  const firstPage = recentQuery.data?.pages[0]?.items ?? NO_BOOKS;
+  const page = recentQuery.data?.pages[0];
+  const firstPage = page?.items ?? NO_BOOKS;
+  const library = page && page.items.length === page.total ? page.items : undefined;
 
   /* ---- category shelves: the two biggest book categories (one more in reserve) ---- */
   const categoriesQuery = useBookCategories();
   const categories = categoriesQuery.data ?? NO_CATEGORIES;
-  // bookCount also counts unpublished books, so it only RANKS the shelves;
-  // each shelf's own GET /books answer decides whether it shows, and its count.
+  // bookCount includes unpublished books. Rank with it, then show only
+  // the books visible to this reader and their count.
   const shelfCandidates = useMemo(
     () =>
       categories
@@ -228,21 +256,12 @@ function BooksHub({ active, scroll, category: gridCategory, onCategoryChange: se
   const categoryA = shelfCandidates[0] ?? null;
   const categoryB = shelfCandidates[1] ?? null;
   const categoryC = shelfCandidates[2] ?? null;
-  const queryA = useBooksList(
-    { categoryId: categoryA?.id, limit: SHELF_LIMIT },
-    { enabled: !!categoryA, staleTime: BROWSE_STALE_TIME_MS },
-  );
-  const queryB = useBooksList(
-    { categoryId: categoryB?.id, limit: SHELF_LIMIT },
-    { enabled: !!categoryB, staleTime: BROWSE_STALE_TIME_MS },
-  );
+  const queryA = useBookShelf(library, { categoryId: categoryA?.id }, !!page && !!categoryA);
+  const queryB = useBookShelf(library, { categoryId: categoryB?.id }, !!page && !!categoryB);
   const tooThinA = !!queryA.data && queryA.data.items.length < MIN_CATEGORY_BOOKS;
   const tooThinB = !!queryB.data && queryB.data.items.length < MIN_CATEGORY_BOOKS;
   const needReserve = tooThinA || tooThinB;
-  const queryC = useBooksList(
-    { categoryId: categoryC?.id, limit: SHELF_LIMIT },
-    { enabled: !!categoryC && needReserve, staleTime: BROWSE_STALE_TIME_MS },
-  );
+  const queryC = useBookShelf(library, { categoryId: categoryC?.id }, !!page && !!categoryC && needReserve);
 
   /* ---- Text or scanned pages ---- */
   const [formatChoice, setFormatChoice] = useState<BookType | null>(null);
@@ -252,19 +271,13 @@ function BooksHub({ active, scroll, category: gridCategory, onCategoryChange: se
     (firstPage.some((book) => book.type === "PDF") && !firstPage.some((book) => book.type === "EDITOR")
       ? "PDF"
       : "EDITOR");
-  const formatQuery = useBooksList(
-    { type: rowFormat, limit: SHELF_LIMIT },
-    { enabled: !!recentQuery.data, staleTime: BROWSE_STALE_TIME_MS },
-  );
+  const formatQuery = useBookShelf(library, { type: rowFormat }, !!page);
 
   /* ---- Burmese or English — only when the newest books come in both ---- */
   const showLanguageShelf =
     firstPage.some((book) => book.languages.includes("my")) && firstPage.some((book) => book.languages.includes("en"));
   const [shelfLanguage, setShelfLanguage] = useState<ShelfLanguage>("my");
-  const languageQuery = useBooksList(
-    { language: shelfLanguage, limit: SHELF_LIMIT },
-    { enabled: showLanguageShelf, staleTime: BROWSE_STALE_TIME_MS },
-  );
+  const languageQuery = useBookShelf(library, { language: shelfLanguage }, showLanguageShelf);
 
   /* ---- the Authors rail: the Authors list's own first page (shared cache), minus anyone with no books ---- */
   const authorsQuery = useBookAuthorsInfinite("");
@@ -314,6 +327,18 @@ function BooksHub({ active, scroll, category: gridCategory, onCategoryChange: se
     return [...codes].sort(byLanguage);
   }, [firstPage, gridLanguage]);
 
+  /** Reuse the recent grid when opening all books, even from a filtered shelf. */
+  const showAll = useCallback(
+    (categoryId: string) => {
+      setGridCategory(categoryId);
+      setGridFormat("any");
+      setGridLanguage(ANY_LANGUAGE);
+      requestScrollToAll();
+    },
+    [requestScrollToAll, setGridCategory],
+  );
+  const openAllBooks = useCallback(() => showAll(ALL_CATEGORIES), [showAll]);
+
   /* ---- navigation ---- */
   const openBook = useCallback(
     (book: Pick<Book, "id">) => navigation.navigate("BookDetails", { bookId: book.id }),
@@ -342,6 +367,7 @@ function BooksHub({ active, scroll, category: gridCategory, onCategoryChange: se
   // only once there is a bookmark that names a chapter.
   const activeProgressQuery = useReadingProgress(activeBook?.id ?? "", activeEdition?.id);
   const activeProgress = activeProgressQuery.data ?? null;
+  const progressLoading = activeProgressQuery.isLoading;
   const activeChaptersQuery = useChapters(
     activeBook?.id ?? "",
     activeProgress && activeProgress.progress > 0 && activeProgress.chapterId ? activeEdition?.id : undefined,
@@ -353,13 +379,15 @@ function BooksHub({ active, scroll, category: gridCategory, onCategoryChange: se
       heroBooks.map((book) => {
         const isActive = book.id === activeBook?.id;
         const edition = isActive ? activeEdition : pickEdition(book.editions, readingLanguage);
-        // The other slides only READ the cache — a book read earlier in this
-        // session already shows "Continue reading" before it is swiped to.
+        // An unfetched bookmark (undefined) is different from a known first
+        // read (null). Keep the read action neutral even mid-swipe.
         const progress = isActive
           ? activeProgress
           : edition
-            ? (queryClient.getQueryData<BookReadingProgress | null>(readingProgressKey(book.id, edition.id)) ?? null)
+            ? queryClient.getQueryData<BookReadingProgress | null>(readingProgressKey(book.id, edition.id))
             : null;
+        const readable = book.editions.some((e) => e.readyChapterCount > 0);
+        const pending = readable && (isActive ? progressLoading : progress === undefined);
         const bookmarked = !!progress && progress.progress > 0;
         const chapters =
           bookmarked && edition
@@ -376,7 +404,7 @@ function BooksHub({ active, scroll, category: gridCategory, onCategoryChange: se
                 .replace("{percent}", String(percent))
             : t.hubs.books.percentRead.replace("{percent}", String(percent))
           : null;
-        const label = bookmarked ? t.books.continueReading : t.books.startReading;
+        const label = pending ? t.common.loading : bookmarked ? t.books.continueReading : t.books.startReading;
         const isNew = isRecentlyAdded(book.createdAt);
         const authorId = book.authorRef?.id ?? book.authorId ?? null;
         const authorName = authorOf(book);
@@ -386,16 +414,16 @@ function BooksHub({ active, scroll, category: gridCategory, onCategoryChange: se
           imageUrl: book.coverUrl,
           isNew,
           tags: [formatLabel(t, book.type)],
-          kicker: book.categories[0]?.name ?? (isNew ? t.browse.recentlyAdded : t.hub.featured),
+          onSeeAll: openAllBooks,
           // No name, no lead: never the person glyph on its own.
           metaLead: authorName ? { icon: "person-outline", text: authorName } : null,
-          meta: [languagesLabel(book), chaptersLabel(t, edition)],
+          meta: [book.categories[0]?.name, languagesLabel(book), chaptersLabel(t, edition)],
           blurb: book.description || null,
           primary: {
             kind: "read",
             label,
             sublabel,
-            disabled: !book.editions.some((e) => e.readyChapterCount > 0),
+            disabled: !readable || pending,
             onPress: () =>
               readBook(book.id, edition?.id, bookmarked ? (progress.chapterId ?? undefined) : undefined),
             accessibilityLabel: t.hub.actionTitleA11y.replace("{action}", label).replace("{title}", book.title),
@@ -421,11 +449,13 @@ function BooksHub({ active, scroll, category: gridCategory, onCategoryChange: se
       activeBook,
       activeEdition,
       activeProgress,
+      progressLoading,
       activeChapters,
       readingLanguage,
       queryClient,
       t,
       readBook,
+      openAllBooks,
       openBook,
       openAuthor,
     ],
@@ -484,17 +514,6 @@ function BooksHub({ active, scroll, category: gridCategory, onCategoryChange: se
   const languageItems = useMemo(
     () => (languageQuery.data?.items ?? NO_BOOKS).map((book) => coverItem(book, [languagesLabel(book)])),
     [languageQuery.data, coverItem],
-  );
-
-  /** A shelf's "See all": the All grid on that category (any format, any language), scrolled into view. */
-  const showAll = useCallback(
-    (categoryId: string) => {
-      setGridCategory(categoryId);
-      setGridFormat("any");
-      setGridLanguage(ANY_LANGUAGE);
-      scroll.scrollToAll();
-    },
-    [scroll, setGridCategory],
   );
 
   /* ---- the All grid's controls ---- */
@@ -589,15 +608,17 @@ function BooksHub({ active, scroll, category: gridCategory, onCategoryChange: se
   const retryGrid = gridQuery.refetch;
 
   /* ---- Retry and pull-to-refresh: every query the hub is showing ---- */
-  const hasFirstPage = !!recentQuery.data;
+  const remoteShelves = !!page && !library;
   const refetchAll = useCallback(() => {
     // Only the queries that are switched on: `refetch()` ignores `enabled`.
     const asked: Promise<unknown>[] = [recentQuery.refetch(), categoriesQuery.refetch(), authorsQuery.refetch()];
-    if (categoryA) asked.push(queryA.refetch());
-    if (categoryB) asked.push(queryB.refetch());
-    if (categoryC && needReserve) asked.push(queryC.refetch());
-    if (hasFirstPage) asked.push(formatQuery.refetch());
-    if (showLanguageShelf) asked.push(languageQuery.refetch());
+    if (remoteShelves) {
+      if (categoryA) asked.push(queryA.refetch());
+      if (categoryB) asked.push(queryB.refetch());
+      if (categoryC && needReserve) asked.push(queryC.refetch());
+      asked.push(formatQuery.refetch());
+      if (showLanguageShelf) asked.push(languageQuery.refetch());
+    }
     if (filtering) asked.push(filteredQuery.refetch());
     return Promise.allSettled(asked);
     // The refetch functions are bound once per observer.
@@ -612,7 +633,7 @@ function BooksHub({ active, scroll, category: gridCategory, onCategoryChange: se
     categoryC,
     needReserve,
     queryC.refetch,
-    hasFirstPage,
+    remoteShelves,
     formatQuery.refetch,
     showLanguageShelf,
     languageQuery.refetch,
@@ -657,7 +678,7 @@ function BooksHub({ active, scroll, category: gridCategory, onCategoryChange: se
             variant="cover"
             title={t.books.newOnShelf}
             items={newItems}
-            onSeeAll={() => showAll(ALL_CATEGORIES)}
+            onSeeAll={openAllBooks}
           />
 
           {categoriesQuery.isLoading ? <CategoryShelfSkeleton /> : null}

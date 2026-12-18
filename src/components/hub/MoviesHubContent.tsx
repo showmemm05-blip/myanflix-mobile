@@ -209,7 +209,8 @@ export const MoviesHubContent = memo(function MoviesHubContent({ active, scroll,
     active && !showResults && isAuthenticated,
     newestPage?.items,
   );
-  const showRecommendations = isAuthenticated && !recommendations.isLoading && recommendations.movies.length > 0;
+  const showRecommendations = isAuthenticated && recommendations.movies.length > 0;
+  const waitingForPicks = !showResults && isAuthenticated && recommendations.waitingForFirstPage;
 
   /* ---- the hero slides ---- */
   const buildSlides = useCallback(
@@ -268,8 +269,11 @@ export const MoviesHubContent = memo(function MoviesHubContent({ active, scroll,
     [isSubscribed, subscriptionPending, savedIds, t, language, playMovie, openSubscribe, openMovie, openRecommendations, toggleSaved],
   );
   const browseSlides = useMemo(
-    () => showRecommendations ? buildSlides(recommendations.movies, true) : buildSlides(newestPage?.items ?? []),
-    [buildSlides, newestPage, recommendations.movies, showRecommendations],
+    () => {
+      if (waitingForPicks) return null;
+      return showRecommendations ? buildSlides(recommendations.movies, true) : buildSlides(newestPage?.items ?? []);
+    },
+    [buildSlides, newestPage, recommendations.movies, showRecommendations, waitingForPicks],
   );
   const heroEmpty = useMemo(
     () => ({ title: t.hub.emptyMoviesTitle, message: t.hub.emptyMoviesBody, seed: "movies" }),
@@ -576,14 +580,18 @@ export const MoviesHubContent = memo(function MoviesHubContent({ active, scroll,
         <HubBrowseList
           scroll={scroll}
           header={
-            <HubHero
-              slides={browseSlides}
-              accessibilityLabel={showRecommendations ? t.hub.youMayLike : t.hub.featuredMovies}
-              empty={heroEmpty}
-              scrollY={scroll.scrollY}
-              paused={!active}
-              pager={showRecommendations ? "pills" : "segments"}
-            />
+            browseSlides ? (
+              <HubHero
+                slides={browseSlides}
+                accessibilityLabel={showRecommendations ? t.hub.youMayLike : t.hub.featuredMovies}
+                empty={heroEmpty}
+                scrollY={scroll.scrollY}
+                paused={!active}
+                pager={showRecommendations ? "pills" : "segments"}
+              />
+            ) : (
+              <HubHeroSkeleton />
+            )
           }
           rows={hasTitles ? shelves : NO_SHELVES}
           rowKey={shelfKey}

@@ -140,7 +140,7 @@ export function AppBar({
         </View>
 
         {compactTitle ? (
-          <ThemedText weight="extrabold" numberOfLines={1} accessibilityRole="header" style={styles.compactTitle}>
+          <ThemedText variant="compactTitle" numberOfLines={1} accessibilityRole="header" style={styles.compactTitle}>
             {title}
           </ThemedText>
         ) : (
@@ -275,7 +275,7 @@ const styles = StyleSheet.create({
   side: { flexDirection: "row", alignItems: "center", gap: theme.spacing.sm, minWidth: theme.layout.minTouch },
   sideRight: { justifyContent: "flex-end" },
   /** Design: 17/24, weight 800, centred between the two 44pt sides. */
-  compactTitle: { flex: 1, textAlign: "center", fontSize: 17 },
+  compactTitle: { flex: 1, textAlign: "center" },
   titleSpacer: { flex: 1 },
   largeBlock: {
     paddingHorizontal: theme.layout.screenPadding,

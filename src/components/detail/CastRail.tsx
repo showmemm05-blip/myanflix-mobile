@@ -32,7 +32,7 @@ const CastCell = memo(function CastCell({
     <PressableScale onPress={() => onPress(actor)} accessibilityLabel={actor.name} style={styles.cell}>
       <ActorAvatar name={actor.name} imageUrl={actor.imageUrl} size={FACE} />
       {/* Two lines, centred: a person's name is never cut to an ellipsis on one. */}
-      <ThemedText variant="caption" weight="bold" color={theme.colors.text} numberOfLines={2} style={styles.name}>
+      <ThemedText variant="cardTitle" numberOfLines={2} style={styles.name}>
         {actor.name}
       </ThemedText>
     </PressableScale>

@@ -154,7 +154,7 @@ function RatingYear({ rating, year }: { rating: number; year: number }) {
   const dated = year > 0;
   if (!rated && !dated) return <View style={styles.ratingYear} />;
   return (
-    <ThemedText variant="label" weight="bold" tabular color={theme.colors.text} style={[styles.metaText, styles.ratingYear]}>
+    <ThemedText variant="cardMeta" weight="bold" tabular color={theme.colors.text} style={styles.ratingYear}>
       {rated ? (
         <>
           <Ionicons name="star" size={12} color={theme.colors.premium} />
@@ -162,7 +162,7 @@ function RatingYear({ rating, year }: { rating: number; year: number }) {
         </>
       ) : null}
       {dated ? (
-        <ThemedText variant="label" weight="medium" tabular color={theme.colors.textFaint} style={styles.metaText}>
+        <ThemedText variant="cardMeta" tabular>
           {rated ? ` · ${year}` : String(year)}
         </ThemedText>
       ) : null}
@@ -172,7 +172,7 @@ function RatingYear({ rating, year }: { rating: number; year: number }) {
 
 function CellTitle({ children }: { children: ReactNode }) {
   return (
-    <ThemedText variant="caption" weight="bold" color={theme.colors.text} numberOfLines={2} style={styles.title}>
+    <ThemedText variant="cardTitle" numberOfLines={2} style={styles.title}>
       {children}
     </ThemedText>
   );
@@ -307,7 +307,9 @@ export const SeriesPosterCell = memo(function SeriesPosterCell({
 }: SeriesCellProps) {
   const { t } = useLanguage();
   const isNew = markNew && isRecentlyAdded(series.createdAt);
-  const episodes = series.episodeCount > 0 ? t.series.episodeCount.replace("{n}", String(series.episodeCount)) : null;
+  const episodes = series.episodeCount === 1
+    ? t.hubs.series.episodesOne
+    : series.episodeCount > 0 ? t.series.episodeCount.replace("{n}", String(series.episodeCount)) : null;
 
   return (
     <PressableScale
@@ -336,7 +338,7 @@ export const SeriesPosterCell = memo(function SeriesPosterCell({
         <RatingYear rating={series.rating} year={series.releaseYear} />
       </View>
       {episodes ? (
-        <ThemedText variant="label" weight="regular" tabular color={theme.colors.textFaint} style={styles.metaText}>
+        <ThemedText variant="cardMeta" tabular>
           {episodes}
         </ThemedText>
       ) : null}
@@ -418,7 +420,6 @@ const styles = StyleSheet.create({
   /** A row, so RatingYear's `flex: 1` spans the cell's width rather than collapsing vertically. */
   seriesMeta: { flexDirection: "row", alignItems: "center", minHeight: 20 },
   ratingYear: { flex: 1, minWidth: 0 },
-  metaText: { fontSize: 12, letterSpacing: 0 },
   /** Pulled into the cell's edge so the glyph lines up with the poster's right side. */
   bookmark: {
     width: BOOKMARK_BOX,

@@ -133,7 +133,7 @@ export function ActionButton({
       ) : (
         <View style={styles.actionRow}>
           {icon ? <Ionicons name={icon} size={20} color={ink} /> : null}
-          <ThemedText weight="extrabold" style={[styles.actionLabel, { color: ink }]}>
+          <ThemedText variant="button" style={[styles.actionLabel, { color: ink }]}>
             {title}
           </ThemedText>
         </View>
@@ -200,7 +200,7 @@ export function SheetHeader({
         <View style={styles.headerRowCentered}>
           {close}
           <ThemedText
-            weight="extrabold"
+            variant="compactTitle"
             accessibilityRole="header"
             style={styles.centerTitle}
           >
@@ -491,7 +491,7 @@ const styles = StyleSheet.create({
   },
   actionRow: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: theme.spacing.sm },
   /** `flexShrink` lets a long label wrap inside the row instead of overflowing it. */
-  actionLabel: { flexShrink: 1, fontSize: 16, textAlign: "center" },
+  actionLabel: { flexShrink: 1, textAlign: "center" },
   actionDimmed: { opacity: 0.45 },
   actionBusy: { opacity: 0.85 },
   pressed: { transform: [{ scale: 0.96 }] },
@@ -508,7 +508,7 @@ const styles = StyleSheet.create({
   headerRow: { flexDirection: "row", alignItems: "flex-start", gap: theme.spacing.sm, marginTop: 4 },
   headerRowCentered: { flexDirection: "row", alignItems: "center", minHeight: 48, marginTop: 4 },
   headerLead: { flex: 1, minWidth: 0, paddingTop: theme.spacing.sm },
-  centerTitle: { flex: 1, fontSize: 17, textAlign: "center" },
+  centerTitle: { flex: 1, textAlign: "center" },
   closeTarget: {
     width: theme.layout.minTouch,
     height: theme.layout.minTouch,

@@ -205,7 +205,7 @@ function SeriesSheet({ visible, onClose, term, onOpenAllFilters, countable = tru
 
   const facetsQuery = useSeriesFacets();
   const countQuery = useSeriesList(
-    { search: term || undefined, ...seriesFiltersToQuery(draft), limit: 1 },
+    { search: term || undefined, searchContext: "preview", ...seriesFiltersToQuery(draft), limit: 1 },
     { enabled: visible && countable },
   );
   // useSeriesList holds no placeholder: while a new count loads there is none.

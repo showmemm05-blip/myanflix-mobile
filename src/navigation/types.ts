@@ -84,6 +84,7 @@ export type SearchStackParamList = MediaDetailParamList & {
    */
   MediaSearch: { scope?: "all" | "movies" | "series" | "books"; lock?: boolean; term?: string } | undefined;
   MovieRecommendations: undefined;
+  SeriesRecommendations: undefined;
   /**
    * The full-screen filters page. It edits a draft of the shared
    * searchFiltersStore and commits on "Show results"; the params only say

@@ -34,7 +34,7 @@ export const DayHeader = memo(function DayHeader({ label, kind = "day" }: Props)
   return (
     <ThemedText
       variant="caption"
-      weight="bold"
+      weight="extrabold"
       tabular
       accessibilityRole="header"
       accessibilityLabel={label}

@@ -53,7 +53,9 @@ export function SearchResultsHeader({ countLabel, filter, people }: Props) {
         </View>
       ) : (
         <ThemedText
-          weight="extrabold"
+          variant="caption"
+          weight="semibold"
+          color={theme.colors.text}
           tabular
           numberOfLines={2}
           accessibilityLiveRegion="polite"

@@ -10,6 +10,13 @@ import type {
 } from "@/types/series";
 
 export const seriesApi = {
+  getRecommendations(page: number, limit: number, options: RequestSignalOptions = {}) {
+    return apiClient.get<PaginatedResponse<SeriesListItem>>("/series/recommendations", {
+      ...options,
+      params: { page, limit },
+    });
+  },
+
   /**
    * `options.signal` is the search's abort handle — see RequestSignalOptions.
    * Every array facet (genres, languages, actorIds) travels as CSV via csvParams.

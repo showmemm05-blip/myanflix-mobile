@@ -1075,6 +1075,7 @@ export const en = {
     /** The hero carousel's spoken name. */
     featuredMovies: "Featured movies",
     youMayLike: "You May Like",
+    youMayLikeSeries: "You May Like",
     /** The kicker on a featured title that is not NEW. */
     featured: "Featured",
     /** Spoken with a slide's first line: "Featured movies, 2 of 5". */

@@ -150,6 +150,7 @@ export function Button({
               not ellipsize — it overflows the centred row and is clipped by
               the button's own corner radius. */}
           <ThemedText
+            variant="button"
             weight={look.weight}
             numberOfLines={labelLines}
             style={[styles.label, labelLines > 1 && styles.labelWrapping, { color: look.ink }]}
@@ -180,7 +181,7 @@ const styles = StyleSheet.create({
   sizeLg: { minHeight: 52, paddingVertical: 12 },
   fullWidth: { alignSelf: "stretch", flexGrow: 1 },
   /** 16pt label. The line height comes from ThemedText (+4 for Burmese). */
-  label: { flexShrink: 1, fontSize: 16 },
+  label: { flexShrink: 1 },
   labelWrapping: { textAlign: "center" },
   disabled: { opacity: 0.45 },
   pressed: { transform: [{ scale: 0.96 }] },

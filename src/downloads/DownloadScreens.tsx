@@ -345,11 +345,7 @@ export function OfflineLibrary({ route, navigation }: LibraryProps) {
                 <DownloadPoster item={item} online={!!onlineUser} />
                 <View style={styles.details}>
                   <View style={styles.row}>
-                    <ThemedText
-                      variant="body"
-                      weight="extrabold"
-                      style={styles.title}
-                    >
+                    <ThemedText variant="compactTitle" style={styles.title}>
                       {item.title}
                     </ThemedText>
                     {ready && (
@@ -363,7 +359,7 @@ export function OfflineLibrary({ route, navigation }: LibraryProps) {
                   </View>
                   {ready ? (
                     <>
-                      <ThemedText variant="caption" color={theme.colors.textMuted}>
+                      <ThemedText variant="caption" weight="regular" color={theme.colors.textMuted}>
                         {item.bytes ? formatSize(item.bytes) + " · " : ""}
                         {item.quality}
                       </ThemedText>

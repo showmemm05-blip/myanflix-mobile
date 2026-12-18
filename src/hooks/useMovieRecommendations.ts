@@ -179,6 +179,8 @@ export function useMovieRecommendations(enabled: boolean, newest = NO_MOVIES) {
   return {
     movies: usingFallback ? fallback.movies : movies,
     isLoading: active && (feed.isLoading || (usingFallback && fallback.isLoading)),
+    // A hub can mount before it gains focus and enables the first fetch.
+    waitingForFirstPage: (feed.isPending && !feed.isPaused) || (usingFallback && fallback.isLoading),
     usingFallback,
     hasNextPage: feed.hasNextPage,
     fetchNextPage: feed.fetchNextPage,

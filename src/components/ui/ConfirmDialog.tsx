@@ -252,7 +252,7 @@ function DialogButton({
       {busy ? (
         <BusyDots color={ink} />
       ) : (
-        <ThemedText weight={weight} color={ink} style={styles.buttonLabel}>
+        <ThemedText variant="button" weight={weight} color={ink} style={styles.buttonLabel}>
           {label}
         </ThemedText>
       )}
@@ -299,7 +299,7 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     borderRadius: theme.radius.button,
   },
-  buttonLabel: { fontSize: 16, textAlign: "center" },
+  buttonLabel: { textAlign: "center" },
   buttonDisabled: { opacity: 0.45 },
   buttonBusy: { opacity: 0.85 },
   pressed: { transform: [{ scale: 0.96 }] },

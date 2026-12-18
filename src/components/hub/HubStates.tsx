@@ -1,11 +1,11 @@
-import { ScrollView, StyleSheet, View, useWindowDimensions } from "react-native";
+import { ScrollView, StyleSheet, View } from "react-native";
 // Deep import, not the "@expo/vector-icons" root: that barrel statically
 // require()s all 15 icon sets, bundling 19 TTFs (4 MB). Don't "tidy" it back.
 import type Ionicons from "@expo/vector-icons/Ionicons";
 import { Button } from "@/components/ui/Button";
+import { BusyDots } from "@/components/ui/BusyDots";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Skeleton } from "@/components/common/Skeleton";
-import { bookCorners } from "@/components/books/BookCover";
 import {
   HUB_TOP_GAP,
   useHubChromeHeight,
@@ -21,12 +21,8 @@ const ROW_POSTER = { width: 112, height: 168 };
 const ROW_COVER = { width: 116, height: Math.round((116 * 7) / 5) };
 
 /**
- * A hub while its first query loads (the boards' "loading" state): the
- * hero's silhouette at the hero's own height, then one row title and three
- * cards — pulsing blocks, never a spinner (Skeleton freezes under reduce
- * motion). The Media bar and its chips stay live over the hero's block, so a
- * sibling hub is one tap away even before this one has loaded. Screen
- * readers hear "Loading".
+ * Keep the hero's space and the first shelf while the catalogue loads.
+ * The Media bar stays usable throughout.
  */
 export function HubSkeleton({ variant = "poster" }: { variant?: HubHeroVariant }) {
   const { t } = useLanguage();
@@ -50,9 +46,7 @@ export function HubSkeleton({ variant = "poster" }: { variant?: HubHeroVariant }
 }
 
 /**
- * The hero's silhouette alone, at the hero's own height — a Media results
- * view's genre hero while that genre's first titles load (the results grid
- * under it draws its own skeleton cells). Spoken "Loading".
+ * A pending hero can load independently of the shelves or results grid.
  */
 export function HubHeroSkeleton({ variant = "poster" }: { variant?: HubHeroVariant }) {
   const { t } = useLanguage();
@@ -63,31 +57,27 @@ export function HubHeroSkeleton({ variant = "poster" }: { variant?: HubHeroVaria
   );
 }
 
-/** The board's hero block in the sheet colour, with the copy's pulsing shapes on the raised fill. */
+/** Keep the same placeholder as the catalogue and recommendations arrive. */
 function HeroBlock({ variant }: { variant: HubHeroVariant }) {
-  const { width } = useWindowDimensions();
   const heroHeight = useHubHeroMinHeight(variant);
-  // The cover stands under the pinned Media bar and chip row, as the hero's does.
-  const coverTop = useHubChromeHeight() + HUB_TOP_GAP;
-  const coverWidth = Math.round(Math.min(180, width * 0.46));
-  return (
-    <View style={[styles.heroBlock, { height: heroHeight }]}>
-      {variant === "cover" ? (
-        <View style={[styles.coverStage, { paddingTop: coverTop }]}>
-          <View style={[styles.coverClip, bookCorners("lg"), { width: coverWidth, height: (coverWidth * 7) / 5 }]}>
-            <Skeleton height={400} radius="xs" />
-          </View>
-        </View>
-      ) : null}
-      <View style={[styles.heroCopy, variant === "cover" && styles.heroCopyCentered]}>
-        <Skeleton width={120} height={20} radius="xs" />
-        <Skeleton width="70%" height={38} radius="sm" style={styles.gap} />
-        <Skeleton width="52%" height={14} radius="xs" style={styles.gap} />
-        <View style={styles.actions}>
-          <Skeleton height={52} radius="button" style={styles.grow} />
-          <Skeleton width={110} height={52} radius="button" />
+  const top = useHubChromeHeight() + HUB_TOP_GAP;
+  if (variant === "poster") {
+    return (
+      <View style={[styles.posterBlock, { minHeight: heroHeight, paddingTop: top }]}>
+        <View style={styles.posterCopy}>
+          <Skeleton width="54%" height={theme.layout.minTouch} radius="pill" style={styles.posterLine} />
+          <Skeleton width="76%" height={36} style={styles.posterLine} />
+          <Skeleton width="44%" height={14} radius="sm" style={styles.posterLine} />
+          <Skeleton width="94%" height={14} radius="sm" style={styles.posterLine} />
+          <Skeleton width="66%" height={14} radius="sm" style={styles.posterLine} />
         </View>
       </View>
+    );
+  }
+
+  return (
+    <View style={[styles.heroBlock, { height: heroHeight, paddingTop: top }]}>
+      <BusyDots color={theme.colors.textMuted} />
     </View>
   );
 }
@@ -160,19 +150,17 @@ export function HubError({ title, message, icon, tone, actionLabel, onAction, bu
 
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: theme.colors.background },
-  heroBlock: { backgroundColor: theme.colors.surface },
-  coverStage: { position: "absolute", top: 0, left: 0, right: 0, alignItems: "center" },
-  coverClip: { overflow: "hidden" },
-  heroCopy: {
-    position: "absolute",
-    left: theme.layout.screenPadding,
-    right: theme.layout.screenPadding,
-    bottom: 26,
+  heroBlock: { alignItems: "center", justifyContent: "center", backgroundColor: theme.colors.background },
+  posterBlock: {
+    alignItems: "center",
+    justifyContent: "flex-end",
+    backgroundColor: theme.colors.surface,
+    paddingHorizontal: theme.layout.screenPadding,
+    // Keep the copy above the carousel's pager.
+    paddingBottom: theme.layout.minTouch + theme.spacing.lg,
   },
-  heroCopyCentered: { alignItems: "center" },
-  gap: { marginTop: 12 },
-  actions: { flexDirection: "row", alignSelf: "stretch", gap: 10, marginTop: 18 },
-  grow: { flex: 1 },
+  posterCopy: { width: "100%", maxWidth: 560, alignItems: "center", gap: 12 },
+  posterLine: { backgroundColor: theme.colors.tonal },
   row: { paddingTop: 10, paddingHorizontal: theme.layout.screenPadding },
   cards: { flexDirection: "row", gap: 10, marginTop: 16, overflow: "hidden" },
   errorBody: { flexGrow: 1, justifyContent: "center", alignItems: "center", paddingHorizontal: theme.spacing.xl },

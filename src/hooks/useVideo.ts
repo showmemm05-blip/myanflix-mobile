@@ -77,9 +77,12 @@ export function useWatchHistoryInfinite(
   });
 }
 
+export const watchProgressKey = ["save-watch-progress"] as const;
+
 export function useReportWatchProgress() {
   const queryClient = useQueryClient();
   return useMutation({
+    mutationKey: watchProgressKey,
     mutationFn: ({ movieId, progress, lastPosition }: { movieId: string; progress: number; lastPosition: number }) =>
       videoService.updateWatchProgress(movieId, progress, lastPosition),
     // Mark stale WITHOUT refetching. This fires every 15s for the whole film,

@@ -838,6 +838,7 @@ export const mm = {
   hub: {
     featuredMovies: "အထူးရွေးချယ်ထားသော ရုပ်ရှင်များ",
     youMayLike: "သင်ကြိုက်နိုင်တဲ့ ရုပ်ရှင်များ",
+    youMayLikeSeries: "သင်ကြိုက်နိုင်တဲ့ စီးရီးများ",
     featured: "အထူးရွေးချယ်မှု",
     slidePosition: "{total} ခုအနက် {n} ခုမြောက်",
     slideLabel: "{total} ခုအနက် {n} ခုမြောက် − {title}",
@@ -891,7 +892,7 @@ export const mm = {
   },
   hubs: {
     series: {
-      featured: "အထူးရွေးချယ်ထားသော ဇာတ်လမ်းတွဲများ",
+      featured: "အထူးဇာတ်လမ်းတွဲများ",
       resumeCode: "{code} ဆက်ကြည့်ရန်",
       playCode: "{code} ဖွင့်ရန်",
       resume: "ဆက်ကြည့်ရန်",
@@ -908,7 +909,7 @@ export const mm = {
       countAtLeast: "စီးရီး {n} ခုနှင့် အထက်",
     },
     books: {
-      featured: "အထူးရွေးချယ်ထားသော စာအုပ်များ",
+      featured: "အထူးစာအုပ်များ",
       progressLine: "{chapter} · {percent}% ဖတ်ပြီး",
       percentRead: "{percent}% ဖတ်ပြီး",
       formatTitle: "စာသား သို့မဟုတ် စကင်ဖတ်ထားသော စာမျက်နှာများ",

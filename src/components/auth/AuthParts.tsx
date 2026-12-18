@@ -206,7 +206,7 @@ export function AuthButton({ title, onPress, variant = "primary", icon, loading,
     >
       <Animated.View style={[styles.buttonContent, labelMotion]}>
         {icon ? <Ionicons name={icon} size={20} color={look.ink} /> : null}
-        <ThemedText weight={look.weight} color={look.ink} style={styles.buttonLabel}>
+        <ThemedText variant="button" weight={look.weight} color={look.ink} style={styles.buttonLabel}>
           {title}
         </ThemedText>
       </Animated.View>
@@ -502,7 +502,7 @@ const styles = StyleSheet.create({
   buttonLoader: { alignItems: "center", justifyContent: "center" },
   buttonDisabled: { opacity: 0.45 },
   /** 16pt label; wraps and centres — `flexShrink` lets it break inside the row. */
-  buttonLabel: { flexShrink: 1, fontSize: 16, textAlign: "center" },
+  buttonLabel: { flexShrink: 1, textAlign: "center" },
   pressed: { transform: [{ scale: 0.96 }] },
   pressedStill: { opacity: 0.75 },
 

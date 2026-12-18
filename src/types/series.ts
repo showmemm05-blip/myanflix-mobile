@@ -73,6 +73,7 @@ export type SeriesSort = "relevance" | "recentlyAdded" | "newest" | "oldest" | "
 
 /** Same wire format as MovieQuery: arrays travel as CSV, OR within a facet. */
 export interface SeriesQuery {
+  searchContext?: "combined" | "preview";
   page?: number;
   limit?: number;
   accessType?: AccessType;

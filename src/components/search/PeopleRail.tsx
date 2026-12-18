@@ -61,7 +61,7 @@ export function PeopleRail<T extends RailPerson>({
     ({ item }: ListRenderItemInfo<T>) => (
       <PressableScale onPress={() => onPress(item)} accessibilityLabel={item.name} style={cellStyle}>
         <ActorAvatar name={item.name} imageUrl={item.imageUrl} size={avatarSize} />
-        <ThemedText variant="caption" weight="medium" color={theme.colors.text} numberOfLines={2} style={styles.name}>
+        <ThemedText variant="cardTitle" numberOfLines={2} style={styles.name}>
           {item.name}
         </ThemedText>
       </PressableScale>
@@ -100,5 +100,5 @@ const styles = StyleSheet.create({
   row: { gap: theme.spacing.sm },
   rowInset: { paddingHorizontal: theme.layout.screenPadding },
   cell: { alignItems: "center", gap: theme.spacing.xs },
-  name: { textAlign: "center", fontSize: 12, lineHeight: 16 },
+  name: { textAlign: "center" },
 });

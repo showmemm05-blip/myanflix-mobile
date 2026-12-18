@@ -42,16 +42,14 @@ const AuthorCell = memo(function AuthorCell({
     <PressableScale onPress={() => onPress(author)} accessibilityLabel={`${author.name}, ${count}`} style={styles.cell}>
       <AuthorPortrait id={author.id} name={author.name} imageUrl={author.imageUrl} size={PORTRAIT} />
       <ThemedText
-        variant="caption"
-        weight="bold"
-        color={theme.colors.text}
+        variant="cardTitle"
         numberOfLines={2}
         style={styles.name}
       >
         {author.name}
       </ThemedText>
       {/* Two lines: "စာအုပ် 12 အုပ်" at 2× is wider than the 84pt column. */}
-      <ThemedText variant="label" weight="regular" tabular color={theme.colors.textFaint} numberOfLines={2} style={styles.count}>
+      <ThemedText variant="cardMeta" tabular numberOfLines={2} style={styles.count}>
         {count}
       </ThemedText>
     </PressableScale>
@@ -117,6 +115,6 @@ const styles = StyleSheet.create({
   separator: { width: GAP },
   cell: { width: PORTRAIT, alignItems: "center" },
   name: { marginTop: theme.spacing.sm, textAlign: "center" },
-  count: { textAlign: "center", letterSpacing: 0 },
+  count: { textAlign: "center" },
   skeletonRow: { flexDirection: "row", gap: GAP, paddingHorizontal: EDGE, overflow: "hidden" },
 });

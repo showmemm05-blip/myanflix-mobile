@@ -92,7 +92,7 @@ export function FlowHeader({ title, onClose, closeLabel, step, leading = "close"
         </View>
         {title ? (
           <ThemedText
-            weight="extrabold"
+            variant="compactTitle"
             accessibilityRole="header"
             accessibilityLabel={step ? `${title}, ${stepOf}, ${step.title}` : title}
             style={styles.title}
@@ -239,7 +239,7 @@ export function FlowButton({
           {icon ? <Ionicons name={icon} size={size === "lg" ? 22 : 18} color={ink} /> : null}
           {title ? (
             <ThemedText
-              weight="extrabold"
+              variant="button"
               style={[styles.buttonLabel, size !== "lg" && styles.buttonLabelCompact, { color: ink }]}
             >
               {title}
@@ -357,7 +357,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     backgroundColor: theme.colors.tonalSoft,
   },
-  title: { flexShrink: 1, fontSize: 17, textAlign: "center" },
+  title: { flexShrink: 1, textAlign: "center" },
   titleSpacer: { flexShrink: 1 },
   stepCount: { color: theme.colors.textMuted, textAlign: "right" },
   stepCountBelow: { paddingTop: theme.spacing.xs, paddingHorizontal: ROW_INSET },
@@ -385,7 +385,7 @@ const styles = StyleSheet.create({
   },
   buttonWide: { paddingHorizontal: theme.spacing.lg, paddingVertical: theme.spacing.sm },
   buttonCompact: { paddingHorizontal: 18 },
-  buttonLabel: { flexShrink: 1, fontSize: 16, textAlign: "center" },
+  buttonLabel: { flexShrink: 1, textAlign: "center" },
   buttonLabelCompact: { fontSize: 15 },
   disabled: { opacity: 0.4 },
   actionRow: { flexDirection: "row", alignItems: "center", gap: 10 },

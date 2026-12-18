@@ -102,9 +102,9 @@ export function Layout({
         >
           <Ionicons name="chevron-back" size={14} color={ink.gold} />
           <Ionicons name="ticket-outline" size={19} color={ink.gold} />
-          <Label bold style={{ fontSize: 18 }}>
+          <ThemedText variant="compactTitle">
             {t.lottery.luckyDraw}
-          </Label>
+          </ThemedText>
         </Pressable>
         <View style={s.balance}>
           <Ionicons name="wallet-outline" size={15} color={ink.gold} />

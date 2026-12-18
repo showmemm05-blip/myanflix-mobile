@@ -110,12 +110,12 @@ export function CenteredTitleRow({ title, leading, trailing, touchThrough = fals
           importantForAccessibility="no-hide-descendants"
           accessibilityElementsHidden
         >
-          <ThemedText weight="extrabold" numberOfLines={1} style={styles.title} onLayout={onTitleMeasure}>
+          <ThemedText variant="compactTitle" numberOfLines={1} style={styles.title} onLayout={onTitleMeasure}>
             {title}
           </ThemedText>
         </View>
         <ThemedText
-          weight="extrabold"
+          variant="compactTitle"
           numberOfLines={1}
           accessibilityRole="header"
           style={[styles.title, { maxWidth: titleMaxWidth }]}
@@ -158,7 +158,6 @@ const styles = StyleSheet.create({
    * unchanged.
    */
   title: {
-    fontSize: 17,
     textAlign: "center",
     textShadowColor: withAlpha(theme.colors.background, 0.7),
     textShadowOffset: { width: 0, height: 1 },

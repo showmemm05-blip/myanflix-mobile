@@ -11,6 +11,10 @@ import type {
 } from "@/types/series";
 
 export const seriesService = {
+  getRecommendations(page: number, limit: number, options: RequestSignalOptions = {}) {
+    return seriesApi.getRecommendations(page, limit, options);
+  },
+
   async getSeries(
     query: SeriesQuery = {},
     options: RequestSignalOptions = {},

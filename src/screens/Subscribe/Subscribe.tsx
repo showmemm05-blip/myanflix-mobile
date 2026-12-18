@@ -388,12 +388,12 @@ export function SubscribeScreen({ navigation }: Props) {
               <View style={styles.subscribeContent}>
                 <View style={styles.subscribeLabel}>
                   <CrownGlyph color={ink} />
-                  <ThemedText weight="extrabold" color={ink} style={styles.subscribeText}>
+                  <ThemedText variant="button" color={ink} style={styles.subscribeText}>
                     {t.subscription.subscribeButton}
                   </ThemedText>
                 </View>
                 {selectedPlan ? (
-                  <ThemedText weight="extrabold" tabular color={ink} style={styles.subscribeText}>
+                  <ThemedText variant="button" tabular color={ink} style={styles.subscribeText}>
                     {formatKyat(selectedPlan.price)}
                   </ThemedText>
                 ) : null}
@@ -528,7 +528,7 @@ const styles = StyleSheet.create({
     columnGap: 12,
   },
   subscribeLabel: { flexDirection: "row", alignItems: "center", gap: theme.spacing.sm, flexShrink: 1 },
-  subscribeText: { fontSize: 16, flexShrink: 1 },
+  subscribeText: { flexShrink: 1 },
   success: { alignItems: "center", marginTop: theme.spacing.sm, paddingHorizontal: theme.layout.screenPadding },
   successDisc: {
     width: 104,

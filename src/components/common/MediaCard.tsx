@@ -189,20 +189,20 @@ export const MediaCard = memo(function MediaCard({
       </View>
 
       <View style={styles.text}>
-        <ThemedText variant="caption" weight="bold" color={theme.colors.text} numberOfLines={1}>
+        <ThemedText variant="cardTitle" numberOfLines={1}>
           {title}
         </ThemedText>
         {(metaLine.length > 0 || ratingValue !== null) && (
           <View style={styles.metaRow}>
             {metaLine.length > 0 && (
-              <ThemedText variant="caption" weight="regular" numberOfLines={1} tabular color={theme.colors.textFaint} style={styles.metaText}>
+              <ThemedText variant="cardMeta" numberOfLines={1} tabular style={styles.metaText}>
                 {ratingValue !== null ? `${metaLine} · ` : metaLine}
               </ThemedText>
             )}
             {ratingValue !== null && (
               <>
                 <Ionicons name="star" size={10} color={theme.colors.premium} />
-                <ThemedText variant="caption" weight="regular" tabular color={theme.colors.textFaint} style={styles.metaText}>
+                <ThemedText variant="cardMeta" tabular style={styles.metaText}>
                   {ratingValue.toFixed(1)}
                 </ThemedText>
               </>
@@ -210,7 +210,7 @@ export const MediaCard = memo(function MediaCard({
           </View>
         )}
         {genre ? (
-          <ThemedText variant="caption" weight="regular" numberOfLines={1} color={theme.colors.textFaint} style={styles.metaText}>
+          <ThemedText variant="cardMeta" numberOfLines={1} style={styles.metaText}>
             {genre}
           </ThemedText>
         ) : null}
@@ -302,7 +302,7 @@ const styles = StyleSheet.create({
   text: { marginTop: theme.spacing.sm, gap: 2 },
   metaRow: { flexDirection: "row", alignItems: "center", gap: 3 },
   /** DesignSystem: the line under a poster title is 12pt, #8C8C99. */
-  metaText: { fontSize: 12, flexShrink: 1 },
+  metaText: { flexShrink: 1 },
   skeletonPoster: {
     width: "100%",
     aspectRatio: 2 / 3,

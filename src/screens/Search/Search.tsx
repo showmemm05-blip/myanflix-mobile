@@ -63,8 +63,9 @@ import { ResultsRegion } from "@/components/search/ResultsRegion";
 import { IdleSkeleton, ResultsSkeleton } from "@/components/search/ResultsSkeleton";
 import { useMovies, useMoviesInfinite } from "@/hooks/useMovies";
 import { movieRecommendationsKey } from "@/hooks/useMovieRecommendations";
+import { seriesRecommendationsKey } from "@/hooks/useSeriesRecommendations";
 import { useCategories } from "@/hooks/useCategories";
-import { useSeriesList, useSeriesInfinite } from "@/hooks/useSeries";
+import { seriesInfiniteOptions, useSeriesList, useSeriesInfinite } from "@/hooks/useSeries";
 import { useActorRail } from "@/hooks/useActors";
 import { useBooksInfinite, useBooksList } from "@/hooks/useBooks";
 import { useSubscriptionStatus } from "@/hooks/useSubscription";
@@ -464,19 +465,23 @@ export function SearchScreen({ navigation, route }: Props) {
   const hasTerm = committedTerm.length > 0;
   const moviesQuery = useMoviesInfinite(
     { search: committedTerm || undefined, ...movieFiltersToQuery(movieFilters), limit: PAGE_SIZE },
-    { enabled: hasTerm },
+    { enabled: hasTerm && resultsTab === "movies" },
   );
   const seriesQuery = useSeriesInfinite(
     { search: committedTerm || undefined, ...seriesFiltersToQuery(seriesFilters), limit: PAGE_SIZE },
-    { enabled: hasTerm },
+    { enabled: hasTerm && resultsTab === "series" },
   );
   const movies = useMemo(() => moviesQuery.data?.pages.flatMap((page) => page.items) ?? [], [moviesQuery.data]);
   const queryClient = useQueryClient();
-  const firstMovieSearchPage = moviesQuery.isPlaceholderData ? undefined : moviesQuery.data?.pages[0];
-  useEffect(() => {
-    if (!isAuthenticated || !committedTerm || !firstMovieSearchPage) return;
+  const invalidateRecommendations = useCallback(() => {
     void queryClient.invalidateQueries({ queryKey: movieRecommendationsKey, refetchType: "none" });
-  }, [isAuthenticated, committedTerm, firstMovieSearchPage, queryClient]);
+    void queryClient.invalidateQueries({ queryKey: seriesRecommendationsKey, refetchType: "none" });
+  }, [queryClient]);
+  const mediaQuery = resultsTab === "series" ? seriesQuery : resultsTab === "movies" ? moviesQuery : undefined;
+  const firstSearchPage = mediaQuery?.isPlaceholderData ? undefined : mediaQuery?.data?.pages[0];
+  useEffect(() => {
+    if (isAuthenticated && committedTerm && firstSearchPage) invalidateRecommendations();
+  }, [isAuthenticated, committedTerm, firstSearchPage, invalidateRecommendations]);
   useEffect(() => {
     if (!committedTerm || moviesQuery.isPlaceholderData || resultsTab !== "movies") return;
     const term = committedTerm.trim().toLowerCase();
@@ -864,9 +869,15 @@ export function SearchScreen({ navigation, route }: Props) {
   const selectSeriesSuggestion = useCallback(
     (item: SeriesListItem) => {
       dismissAndRemember();
+      // A picked suggestion is a real search. Warm the same results cache
+      // as a submit without changing the grid underneath the details page.
+      if (isAuthenticated && isPendingSearch) {
+        const query = { search: trimmedText, ...seriesFiltersToQuery(seriesFilters), limit: PAGE_SIZE };
+        void queryClient.prefetchInfiniteQuery(seriesInfiniteOptions(query)).then(invalidateRecommendations);
+      }
       goToSeriesDetails(item);
     },
-    [dismissAndRemember, goToSeriesDetails],
+    [dismissAndRemember, goToSeriesDetails, isAuthenticated, isPendingSearch, trimmedText, seriesFilters, queryClient, invalidateRecommendations],
   );
   const selectBookSuggestion = useCallback(
     (book: Book) => {
@@ -1068,11 +1079,28 @@ export function SearchScreen({ navigation, route }: Props) {
    * results for “inception”" — which keeps the screen honest while the user
    * types something else.
    */
-  const countLabel = useMemo(() => {
-    if (resultTotal === undefined || resultsStale) return null;
+  // Title search and cast search finish independently. An actor-only match
+  // uses the full people count, even when only the first 12 faces are shown.
+  const checkActors = hasTerm && !!actorCredits && resultTotal === 0;
+  const actorTotal = checkActors ? actorsQuery.data?.total : undefined;
+  const waitingForActors = checkActors && actorsQuery.isLoading;
+  const { countLabel, scopeCount } = useMemo(() => {
+    if (!hasTerm || resultTotal === undefined || resultsStale || waitingForActors) {
+      return { countLabel: null, scopeCount: null };
+    }
+    if (actorTotal) {
+      const template = actorTotal === 1 ? t.search.countPeopleForTermOne : t.search.countPeopleForTerm;
+      return {
+        countLabel: template.replace("{n}", String(actorTotal)).replace("{term}", committedTerm),
+        scopeCount: actorTotal === 1 ? t.search.countPeopleOne : t.search.countPeople.replace("{n}", String(actorTotal)),
+      };
+    }
     const template = resultTotal === 1 ? t.search.resultsForTermCountOne : t.search.resultsForTermCount;
-    return template.replace("{n}", String(resultTotal)).replace("{term}", committedTerm);
-  }, [resultTotal, resultsStale, committedTerm, t]);
+    return {
+      countLabel: template.replace("{n}", String(resultTotal)).replace("{term}", committedTerm),
+      scopeCount: resultTotal === 1 ? t.search.resultsCountOne : t.search.resultsCount.replace("{n}", String(resultTotal)),
+    };
+  }, [hasTerm, resultTotal, resultsStale, waitingForActors, actorTotal, committedTerm, t]);
 
   /**
    * The count row's Sort & filter pill — on Movies and Series, and only while the
@@ -1205,19 +1233,15 @@ export function SearchScreen({ navigation, route }: Props) {
    * `countLabel`: never a number that belongs to the previous term).
    */
   const scopeLabel = t.search.inScope.replace("{kind}", scopeName);
-  const scopeCount =
-    hasTerm && resultTotal !== undefined && !resultsStale
-      ? resultTotal === 1
-        ? t.search.resultsCountOne
-        : t.search.resultsCount.replace("{n}", String(resultTotal))
-      : null;
 
   /** The body's padding everywhere a plain scroll stands in for the grid: under the bar, clear of the dock. */
   const scrollBottom = useMemo(
     () => ({ paddingTop: glass.barHeight, paddingBottom: dockClearance }),
     [glass.barHeight, dockClearance],
   );
-  const noTitleResults = peopleRail ? (
+  const noTitleResults = waitingForActors ? (
+    <ResultsSkeleton grid={grid} kind="poster" pills={showFilterRow ? 1 : 2} topPadding={glass.barHeight + bodyTop} />
+  ) : peopleRail ? (
     <>
       <ScrollView
         ref={headerOnlyScrollRef}
