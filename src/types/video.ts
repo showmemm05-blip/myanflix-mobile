@@ -26,6 +26,8 @@ export interface StreamQuality {
 
 export interface StreamInfo {
   playlistUrl: string;
+  /** Set when the links above send locked pieces. */
+  key?: string;
   maxVideoHeight?: 480 | 1080;
   upgradeQuality?: string | null;
   /**

@@ -3,6 +3,7 @@ import { StyleSheet } from "react-native";
 import { useVideoPlayer, VideoView, type SubtitleTrack } from "expo-video";
 import { useEventListener } from "expo";
 import { isSameSubtitleTrack } from "@/video/subtitleTracks";
+import { videoSource } from "./lockedSource";
 
 export interface VideoPlayerHandle {
   seek: (seconds: number) => void;
@@ -10,7 +11,6 @@ export interface VideoPlayerHandle {
 
 interface Props {
   playlistUrl: string;
-  contentType?: "hls" | "progressive";
   paused: boolean;
   rate: number;
   volume: number;
@@ -71,7 +71,6 @@ const TIME_UPDATE_INTERVAL_SECONDS = 0.25;
 export const VideoPlayer = memo(forwardRef<VideoPlayerHandle, Props>(function VideoPlayer(
   {
     playlistUrl,
-    contentType = "hls",
     paused,
     rate,
     volume,
@@ -99,7 +98,7 @@ export const VideoPlayer = memo(forwardRef<VideoPlayerHandle, Props>(function Vi
   const onProgressRef = useRef(onProgress);
   onProgressRef.current = onProgress;
 
-  const player = useVideoPlayer({ uri: playlistUrl, contentType }, (p) => {
+  const player = useVideoPlayer(videoSource(playlistUrl), (p) => {
     p.timeUpdateEventInterval = TIME_UPDATE_INTERVAL_SECONDS;
   });
 

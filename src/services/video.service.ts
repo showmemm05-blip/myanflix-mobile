@@ -1,5 +1,6 @@
 import { videosApi } from "@/api/videos.api";
 import { ApiError } from "@/utils/errors";
+import { withKey } from "@/video/lockedSource";
 import type { PaginationParams, RequestSignalOptions } from "@/types/api";
 import type { StreamQuality, StreamSubtitle } from "@/types/video";
 
@@ -45,17 +46,17 @@ const RESUME_MIN_SECONDS = 5;
 export const videoService = {
   async getStreamInfo(movieId: string, options: RequestSignalOptions = {}): Promise<StreamAccessResult> {
     try {
-      const { playlistUrl, subtitles, qualities, maxVideoHeight, upgradeQuality } = await videosApi.getStreamInfo(movieId, options);
+      const { playlistUrl, key, subtitles, qualities, maxVideoHeight, upgradeQuality } = await videosApi.getStreamInfo(movieId, options);
       const rows = subtitles ?? [];
       const defaultSubtitle = rows.find((s) => s.isDefault);
       return {
         status: "ready",
-        playlistUrl,
+        playlistUrl: withKey(playlistUrl, key),
         maxVideoHeight,
         upgradeQuality,
         defaultSubtitleLanguage: defaultSubtitle?.language ?? null,
         subtitles: rows,
-        qualities: qualities ?? [],
+        qualities: (qualities ?? []).map((quality) => ({ ...quality, url: withKey(quality.url, key) })),
       };
     } catch (err) {
       if (err instanceof ApiError && err.status === 403) return { status: "forbidden" };

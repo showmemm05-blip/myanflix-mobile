@@ -38,6 +38,10 @@ import { SeriesRow } from "@/components/series/SeriesRow";
 import { CommentsSection } from "@/components/comments/CommentsSection";
 import { KeyboardLiftScrollView } from "@/components/common/KeyboardLiftScrollView";
 import { useSeries, useEpisodes, usePlayerEpisodes } from "@/hooks/useSeries";
+import { DownloadSheet, type DownloadRequestItem } from "@/downloads/DownloadSheet";
+import { EpisodeDownloadButton } from "@/downloads/EpisodeDownloadButton";
+import { canDownload } from "@/downloads/native";
+import { useSavedIds } from "@/downloads/useTitleDownload";
 import { seriesService } from "@/services/series.service";
 import { useSubscriptionStatus } from "@/hooks/useSubscription";
 import { useIsInWatchlist, useToggleWatchlist } from "@/hooks/useWatchlist";
@@ -112,6 +116,8 @@ export function SeriesDetailsScreen({ route, navigation }: Props) {
   const isFavorite = useIsInWatchlist(seriesId);
   const toggleWatchlist = useToggleWatchlist();
   const [selectedSeason, setSelectedSeason] = useState<number | null>(null);
+  const savedIds = useSavedIds();
+  const [toDownload, setToDownload] = useState<{ heading: string; items: DownloadRequestItem[] } | null>(null);
   // An animated ref, so the glass bar can follow this page's scroll on the UI thread.
   const scrollRef = useAnimatedRef<ScrollViewInstance>();
   // The glass bar (components/layout/GlassBar): back and share float over the
@@ -233,6 +239,21 @@ export function SeriesDetailsScreen({ route, navigation }: Props) {
   // below and those rows are memoized: a fresh handler here would defeat the
   // memo on every row for a screen render that changed one thing.
   const handleSubscribe = useCallback(() => navigation.navigate("Subscribe"), [navigation]);
+  const startDownload = (heading: string, episodes: Movie[]) => {
+    if (!series) return;
+    if (subscriptionQuery.data && !isSubscribed) return handleSubscribe();
+    setToDownload({
+      heading,
+      items: episodes.map((episode) => ({
+        movieId: episode.id,
+        title: episode.title,
+        posterUrl: series.posterUrl ?? episode.posterUrl,
+        seriesId,
+        seriesTitle: series.title,
+        episodeLabel: `S${episode.seasonNumber ?? 1} · E${episode.episodeNumber}`,
+      })),
+    });
+  };
   const handleEpisodePress = useCallback(
     (episodeId: string) => navigation.getParent()?.navigate("Player", { movieId: episodeId }),
     [navigation],
@@ -441,6 +462,19 @@ export function SeriesDetailsScreen({ route, navigation }: Props) {
                 </View>
               ) : activeSeason ? (
                 <View style={styles.episodeList}>
+                  {canDownload && activeSeason.episodes.filter((e) => !savedIds.has(e.id)).length > 1 && (
+                    <Button
+                      title={t.downloads.downloadSeason}
+                      icon="download-outline"
+                      variant="secondary"
+                      onPress={() =>
+                        startDownload(
+                          `${series.title} · ${t.series.season.replace("{n}", String(activeSeason.seasonNumber))}`,
+                          activeSeason.episodes.filter((e) => !savedIds.has(e.id)),
+                        )
+                      }
+                    />
+                  )}
                   {activeSeason.episodes.map((episode) => {
                     const progress = progressById.get(episode.id);
                     return (
@@ -459,10 +493,14 @@ export function SeriesDetailsScreen({ route, navigation }: Props) {
                         progressPercent={progress?.progressPercent ?? null}
                         lastPositionSeconds={progress?.lastPositionSeconds ?? null}
                       />
-                      <Button title={t.downloads.download} icon="download-outline" variant="ghost"
-                        accessibilityLabel={t.downloads.download+" "+episode.title}
-                        onPress={()=>{if(subscriptionQuery.data && !isSubscribed) handleSubscribe();
-                          else navigation.navigate("OfflineLibrary",{movieId:episode.id,title:episode.title,duration:episode.duration});}}/>
+                      {canDownload && (
+                        <EpisodeDownloadButton
+                          episodeId={episode.id}
+                          title={episode.title}
+                          onOpenDownloads={() => navigation.navigate("OfflineLibrary")}
+                          onStart={() => startDownload(episode.title, [episode])}
+                        />
+                      )}
                       </View>
                     );
                   })}
@@ -508,6 +546,14 @@ export function SeriesDetailsScreen({ route, navigation }: Props) {
           <GlassScrollFeed scrollRef={scrollRef} scrollY={glass.scrollY} />
         </KeyboardAvoidingView>
       </GlassTarget>
+      {canDownload && (
+        <DownloadSheet
+          visible={toDownload !== null}
+          heading={toDownload?.heading ?? ""}
+          items={toDownload?.items ?? []}
+          onClose={() => setToDownload(null)}
+        />
+      )}
 
       <GlassBarBackground scrollY={glass.scrollY} height={glass.barHeight} blurTarget={glass.blurTarget} />
       <TopBar

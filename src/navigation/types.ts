@@ -153,7 +153,7 @@ export type RootStackParamList = {
   Auth: NavigatorScreenParams<AuthStackParamList>;
   /** In place of Auth when a saved session could not be checked (offline) — see RootNavigator. */
   SessionOffline: undefined;
-  OfflineLibrary: { movieId: string; title: string; duration: number } | undefined;
+  OfflineLibrary: undefined;
   Main: NavigatorScreenParams<MainTabParamList>;
   Player: { movieId: string; offlineOnly?: boolean };
   /**

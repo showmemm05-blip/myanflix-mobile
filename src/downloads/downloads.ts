@@ -1,69 +1,75 @@
-import { requireOptionalNativeModule } from "expo";
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import {
-  Directory,
-  DownloadTask,
-  File,
-  Paths,
-  type DownloadPauseState,
-} from "expo-file-system";
-import { AppState, PermissionsAndroid, Platform } from "react-native";
-import * as Network from "expo-network";
+import { Directory, Paths } from "expo-file-system";
+import { PermissionsAndroid, Platform } from "react-native";
 import * as SecureStore from "expo-secure-store";
 import { randomUUID } from "expo-crypto";
-import { apiClient } from "@/api/client";
+import { downloadsApi } from "@/api/downloads.api";
+import { subscriptionsService } from "@/services/subscriptions.service";
 import { useAuthStore } from "@/store/authStore";
 import { tokenStore } from "@/services/token-store";
+import { ApiError } from "@/utils/errors";
+import { rememberExpiry } from "./access";
+import { Offline, type NativeDownloadState } from "./native";
 
-export interface SavedMovie {
+export type DownloadError = "limit" | "expired" | "space" | "unavailable" | "transfer";
+
+export interface SavedSubtitle {
+  language: string;
+  label: string;
+  format: "SRT" | "VTT" | "ASS";
+  isDefault: boolean;
+}
+
+/** What the customer asked to keep. */
+export interface NewDownload {
   userId: string;
   movieId: string;
   title: string;
   posterUrl?: string | null;
+  seriesId?: string;
+  seriesTitle?: string;
+  episodeLabel?: string;
   quality: string;
-  state: "queued" | "paused" | "ready" | "failed" | "removing";
-  reserved?: boolean;
-  percent?: number;
   bytes?: number;
+}
+
+export interface SavedMovie extends NewDownload {
+  state: NativeDownloadState;
+  error?: DownloadError;
   version?: string;
-  error?: string;
+  /** The server holds one of the account's download slots for it. */
+  reserved?: boolean;
+  /** When the current download link was issued. */
+  grantedAt?: number;
+  subtitles?: SavedSubtitle[];
+  addedAt: number;
 }
-type Preparation =
-  | { phase: "waiting" | "starting" | "muxing" | "uploading" }
-  | { phase: "reading"; percent: number };
-type Grant = { expiresAt: string } & (
-  | { state: "preparing"; preparation?: Preparation }
-  | { state: "ready"; url: string; version: string; bytes: number }
-);
-interface Library {
-  items: SavedMovie[];
-  wifiOnly: boolean;
-}
-export const library = create<Library>()(
-  persist((): Library => ({ items: [], wifiOnly: true }), {
-    name: "myanflix-offline-v1",
+
+export const library = create<{ items: SavedMovie[] }>()(
+  persist((): { items: SavedMovie[] } => ({ items: [] }), {
+    name: "myanflix-offline-v2",
     storage: createJSONStorage(() => AsyncStorage),
   }),
 );
-type Transfer = {
-  id: string | null;
-  stage: "preparing" | "downloading";
-  percent: number;
-  preparation?: Preparation;
-  bytesWritten?: number;
-  bytesPerSecond?: number;
-};
-const idle: Transfer = {
-  id: null,
-  stage: "preparing",
-  percent: 0,
-  preparation: undefined,
-  bytesWritten: undefined,
-  bytesPerSecond: undefined,
-};
-export const transfer = create<Transfer>(() => idle);
+
+/** Changes too often to be worth writing to disk. */
+export const live = create<{
+  wifiOnly: boolean;
+  waiting: boolean;
+  progress: Record<string, { percent: number; bytes: number; bytesPerSecond: number }>;
+}>(() => ({ wifiOnly: true, waiting: false, progress: {} }));
+
+/** One saved copy per title and quality, shared by the accounts on this phone. */
+export const downloadId = (item: { movieId: string; quality: string }) =>
+  `${item.movieId}.${item.quality}`;
+
+const STALE_LINK_MS = 60 * 60_000;
+/** A download just handed over may not be listed by the phone yet. */
+const HANDOVER_GRACE_MS = 15_000;
+const SPARE_BYTES = 200 * 1024 * 1024;
+
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 let installation: Promise<string> | undefined;
 export function deviceId() {
@@ -78,385 +84,310 @@ export function deviceId() {
     throw e;
   }));
 }
+
 export async function savedOwner() {
   const token = await tokenStore.getAccessToken();
   if (!token) return null;
   try {
-    const payload = JSON.parse(
-      atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")),
-    );
-    return typeof payload.sub === "string" && uuid.test(payload.sub)
-      ? (payload.sub as string)
-      : null;
+    const payload = JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
+    return typeof payload.sub === "string" && uuid.test(payload.sub) ? (payload.sub as string) : null;
   } catch {
     return null;
   }
 }
-export function rememberExpiry(userId: string, expiresAt: string | null) {
-  return SecureStore.setItemAsync("offline_expiry_" + userId, expiresAt ?? "");
-}
-export async function offlineExpiry(userId: string) {
-  return (
-    Date.parse(
-      (await SecureStore.getItemAsync("offline_expiry_" + userId)) ?? "",
-    ) || 0
-  );
-}
-const same = (a: SavedMovie, b: SavedMovie) =>
+
+const currentUser = () => useAuthStore.getState().user?.id;
+
+const same = (a: { userId: string; movieId: string }, b: { userId: string; movieId: string }) =>
   a.userId === b.userId && a.movieId === b.movieId;
-const patch = (item: SavedMovie, values: Partial<SavedMovie>) =>
+
+const find = (item: { userId: string; movieId: string }) =>
+  library.getState().items.find((x) => same(x, item));
+
+/** Keeps the object identity when nothing changed, so screens do not redraw. */
+function patch(item: SavedMovie, values: Partial<SavedMovie>) {
+  const entry = find(item);
+  if (!entry) return;
+  if (Object.entries(values).every(([name, value]) => entry[name as keyof SavedMovie] === value)) return;
   library.setState((s) => ({
     items: s.items.map((x) => (same(x, item) ? { ...x, ...values } : x)),
   }));
-const folder = (item: SavedMovie) =>
-  new Directory(Paths.document, "offline-v1", item.userId, item.movieId);
-export const movieFile = (item: SavedMovie) =>
-  new File(folder(item), item.version + ".mp4");
-let running = false;
-let watching = false;
-const backgroundService =
-  Platform.OS === "android"
-    ? requireOptionalNativeModule<{
-        start(title: string): void;
-        update?: (title: string, percent: number) => void;
-        stop(): void;
-      }>("MyanFlixOfflineDownloadService")
-    : null;
-let notificationPermission: Promise<unknown> | undefined;
-type ActiveTransfer = {
-  item: SavedMovie;
-  controller: AbortController;
-  task?: DownloadTask;
-  finished?: Promise<void>;
-};
-let current: ActiveTransfer | null = null;
-transfer.subscribe((state, previous) => {
-  if (!state.id || !current) return;
-  const percent = state.stage === "downloading" ? state.percent : -1;
-  if (
-    state.id === previous.id &&
-    state.stage === previous.stage &&
-    (percent < 0 || state.percent === previous.percent)
-  )
-    return;
-  backgroundService?.update?.(current.item.title, percent);
-});
-const iosResumes = new Map<
-  string,
-  { data: DownloadPauseState; percent: number }
->();
+}
 
-function interrupt(transfer: ActiveTransfer | null) {
-  if (!transfer || transfer.controller.signal.aborted) return;
-  transfer.controller.abort();
-  if (transfer.task?.state === "active") {
-    const task = transfer.task;
-    void task.pauseAsync().catch(() => {
-      if (task.state === "active") task.cancel();
+const drop = (item: SavedMovie) =>
+  library.setState((s) => ({ items: s.items.filter((x) => !same(x, item)) }));
+
+function hydrated() {
+  if (library.persist.hasHydrated()) return Promise.resolve();
+  return new Promise<void>((resolve) => {
+    const done = library.persist.onFinishHydration(() => {
+      done();
+      resolve();
     });
+  });
+}
+
+export const noticeTitle = (item: NewDownload) =>
+  item.seriesTitle ? [item.seriesTitle, item.episodeLabel].filter(Boolean).join(" · ") : item.title;
+
+/** Deletes the saved files, unless another account on this phone also has them. */
+async function discard(item: SavedMovie) {
+  const id = downloadId(item);
+  const shared = library
+    .getState()
+    .items.some((x) => x.userId !== item.userId && x.state !== "removing" && downloadId(x) === id);
+  if (!shared) await Offline?.remove(id);
+}
+
+// ---- Handing downloads to the phone ----
+
+let queue: Promise<unknown> = Promise.resolve();
+const inFlight = new Set<string>();
+
+/** One at a time, so a whole season keeps its episode order. */
+function handOver(item: SavedMovie) {
+  const entryKey = `${item.userId}/${item.movieId}`;
+  if (inFlight.has(entryKey)) return queue;
+  inFlight.add(entryKey);
+  return (queue = queue
+    .then(() => request(item))
+    .catch(() => {})
+    .finally(() => inFlight.delete(entryKey)));
+}
+
+async function request(item: SavedMovie) {
+  const wanted = () => {
+    const entry = find(item);
+    return !!entry && entry.state !== "removing" && entry.state !== "paused" && currentUser() === item.userId;
+  };
+  if (!Offline || !wanted()) return;
+  try {
+    if (item.bytes) {
+      const { free } = await Offline.usage();
+      if (free < item.bytes + SPARE_BYTES) return patch(item, { state: "failed", error: "space" });
+    }
+    const grant = await downloadsApi.grant(item.movieId, await deviceId(), item.quality);
+    patch(item, { reserved: true });
+    if (!wanted()) return;
+    await rememberExpiry(item.userId, grant.expiresAt);
+    const id = downloadId(item);
+    // The title's video was replaced: the old pieces do not belong to it.
+    const previous = find(item)?.version;
+    if (previous && previous !== grant.version) await Offline.remove(id);
+
+    const subtitles: SavedSubtitle[] = [];
+    for (const { url, ...track } of grant.subtitles) {
+      try {
+        const response = await fetch(url);
+        if (!response.ok) continue;
+        await Offline.saveSubtitle(id, track.language, await response.text());
+        subtitles.push(track);
+      } catch {
+        // A missing subtitle must not cost the customer the film.
+      }
+    }
+    if (!wanted()) return;
+    await Offline.start(id, grant.url, noticeTitle(item), item.bytes ?? 0);
+    patch(item, {
+      state: "queued",
+      error: undefined,
+      version: grant.version,
+      grantedAt: Date.now(),
+      subtitles,
+    });
+  } catch (error) {
+    const status = error instanceof ApiError ? error.status : null;
+    if (status === 409 && /limit/i.test((error as Error).message))
+      patch(item, { state: "failed", error: "limit" });
+    else if (status === 403) patch(item, { state: "failed", error: "expired" });
+    else if (status === 404) patch(item, { state: "failed", error: "unavailable" });
+    // No answer at all: stays queued and is tried again when the network returns.
+    else if (status !== 0 && status !== 409) patch(item, { state: "failed", error: "transfer" });
   }
 }
 
-export function prioritizePlayer(active: boolean) {
-  watching = active;
-  if (active) interrupt(current);
-  else void runQueue();
-}
-export async function enqueue(item: SavedMovie) {
-  if (
-    Platform.OS === "android" &&
-    Platform.Version >= 33 &&
-    backgroundService?.update
-  ) {
+// ---- What the screens call ----
+
+let notificationPermission: Promise<unknown> | undefined;
+
+export async function enqueue(downloads: NewDownload[]) {
+  if (!Offline) return;
+  if (Platform.OS === "android" && Platform.Version >= 33) {
     notificationPermission ??= PermissionsAndroid.request(
       PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS,
     ).catch(() => {
       notificationPermission = undefined;
     });
     await notificationPermission;
-    if (useAuthStore.getState().user?.id !== item.userId) return;
   }
+  const added: SavedMovie[] = [];
+  const now = Date.now();
+  downloads.forEach((download, index) => {
+    const existing = find(download);
+    if (existing && existing.state !== "failed" && existing.state !== "removing") return;
+    added.push({ ...download, state: "queued", addedAt: now + index });
+  });
   library.setState((s) => ({
-    items: [
-      ...s.items.filter((x) => !same(x, item)),
-      { ...item, state: "queued", error: undefined },
-    ],
+    items: [...s.items.filter((x) => !added.some((a) => same(a, x))), ...added],
   }));
-  void runQueue();
+  for (const item of added) void handOver(item);
 }
-export function pause(item: SavedMovie) {
+
+export async function pause(item: SavedMovie) {
   patch(item, { state: "paused" });
-  if (current && same(item, current.item)) interrupt(current);
+  await Offline?.pause(downloadId(item), 1);
 }
+
+/** Also "Retry": every start gets a fresh link, and saved pieces are kept. */
+export async function resume(item: SavedMovie) {
+  patch(item, { state: "queued", error: undefined });
+  await Offline?.resume(downloadId(item));
+  await handOver(item);
+}
+
 export async function removeDownload(item: SavedMovie) {
-  pause(item);
   patch(item, { state: "removing" });
-  if (current && same(item, current.item))
-    await current.finished?.catch(() => {});
-  if (item.version) iosResumes.delete(movieFile(item).uri);
-  const dir = folder(item);
-  if (dir.exists) dir.delete();
+  await discard(item);
   await releaseSlot(item);
 }
+
+/** Only the server confirming frees the entry; offline it waits and retries. */
 async function releaseSlot(item: SavedMovie) {
-  if (useAuthStore.getState().user?.id !== item.userId) return;
-  await apiClient.delete(
-    "/downloads/" + item.movieId + "/" + (await deviceId()),
-  );
-  library.setState((s) => ({
-    items: s.items.filter((x) => !same(x, item) || x.state !== "removing"),
+  if (currentUser() !== item.userId) return;
+  await downloadsApi.release(item.movieId, await deviceId());
+  if (find(item)?.state === "removing") drop(item);
+}
+
+export async function setWifiOnly(enabled: boolean) {
+  live.setState({ wifiOnly: enabled });
+  await Offline?.setWifiOnly(enabled);
+  await sync();
+}
+
+/** Streaming comes first: downloads drop to a trickle while a stream plays. */
+export function prioritizePlayer(active: boolean) {
+  Offline?.setThrottled(active);
+}
+
+// ---- Keeping the app's list equal to the phone's ----
+
+const samples = new Map<string, { bytes: number; at: number; rate: number }>();
+let syncing: Promise<void> | null = null;
+
+export function sync() {
+  return (syncing ??= readPhone().finally(() => {
+    syncing = null;
   }));
 }
-export async function syncRemovals() {
-  for (const item of library
-    .getState()
-    .items.filter((i) => i.state === "removing"))
-    await releaseSlot(item);
-}
-async function processItem(active: ActiveTransfer) {
-  const { item, controller } = active;
-  const signal = controller.signal;
-  const device = await deviceId();
-  const request = () =>
-    apiClient.post<Grant>(
-      "/downloads/" + item.movieId,
-      { deviceId: device, quality: item.quality },
-      { signal },
-    );
-  const deadline = Date.now() + 20 * 60_000;
-  let grant = await request();
-  if (!item.reserved) patch(item, { reserved: true });
-  while (grant.state === "preparing") {
-    transfer.setState({ preparation: grant.preparation });
-    if (Date.now() >= deadline) throw new Error("preparation");
-    await new Promise((resolve) => setTimeout(resolve, 4000));
-    signal.throwIfAborted();
-    grant = await request();
-  }
-  signal.throwIfAborted();
-  await rememberExpiry(item.userId, grant.expiresAt);
-  signal.throwIfAborted();
-  const dir = folder(item);
-  if (dir.exists && item.version !== grant.version) {
-    if (item.version) iosResumes.delete(movieFile(item).uri);
-    dir.delete();
-  }
-  dir.create({ intermediates: true, idempotent: true });
-  const file = movieFile({ ...item, version: grant.version });
-  const total = grant.bytes;
-  patch(item, { bytes: total, version: grant.version });
-  if (file.exists && file.size === total) {
-    patch(item, { state: "ready", percent: 100 });
-    return;
-  }
 
-  const saved = iosResumes.get(file.uri);
-  iosResumes.delete(file.uri);
-  // Android writes directly into the destination. Its native resume data
-  // is the byte offset, so it can use a freshly signed URL after a relaunch.
-  const offset =
-    Platform.OS === "android" && file.exists && file.size < total
-      ? file.size
-      : 0;
-  if (Paths.availableDiskSpace < total - offset + 16 * 1024 * 1024)
-    throw new Error("space");
-
-  const start = async (resumeData?: DownloadPauseState, percent = 0) => {
-    signal.throwIfAborted();
-    let previousBytes = Platform.OS === "android" ? offset : undefined;
-    let previousTick = Date.now();
-    let bytesPerSecond = 0;
-    transfer.setState({
-      stage: "downloading",
-      preparation: undefined,
-      percent,
-      bytesWritten: previousBytes,
-      bytesPerSecond,
-    });
-    const options = {
-      sessionType: "background" as const,
-      onProgress: ({ bytesWritten }: { bytesWritten: number }) => {
-        if (signal.aborted) return;
-        const now = Date.now();
-        const elapsed = now - previousTick;
-        if (
-          previousBytes !== undefined &&
-          elapsed < 500 &&
-          bytesWritten < total
-        )
-          return;
-        if (previousBytes !== undefined && elapsed > 0) {
-          const rate =
-            (1000 * Math.max(0, bytesWritten - previousBytes)) / elapsed;
-          bytesPerSecond =
-            bytesPerSecond > 0 ? (bytesPerSecond + rate) / 2 : rate;
-        }
-        previousTick = now;
-        previousBytes = bytesWritten;
-        transfer.setState({
-          percent: Math.min(99, Math.floor((100 * bytesWritten) / total)),
-          bytesWritten,
-          bytesPerSecond,
-        });
-      },
+async function readPhone() {
+  if (!Offline) return;
+  await hydrated();
+  const status = await Offline.list();
+  const saved = new Map(status.items.map((item) => [item.id, item]));
+  const progress: ReturnType<typeof live.getState>["progress"] = {};
+  const now = Date.now();
+  for (const item of status.items) {
+    const last = samples.get(item.id);
+    let rate = last?.rate ?? 0;
+    if (item.state !== "downloading") samples.delete(item.id);
+    else if (!last || item.bytes < last.bytes) samples.set(item.id, { bytes: item.bytes, at: now, rate: 0 });
+    else if (now - last.at >= 900) {
+      const latest = ((item.bytes - last.bytes) * 1000) / (now - last.at);
+      rate = rate > 0 ? (rate * 3 + latest) / 4 : latest;
+      samples.set(item.id, { bytes: item.bytes, at: now, rate });
+    }
+    progress[item.id] = {
+      percent: item.percent,
+      bytes: item.bytes,
+      bytesPerSecond: item.state === "downloading" ? rate : 0,
     };
-    const task = resumeData
-      ? DownloadTask.fromSavable(resumeData, options)
-      : File.createDownloadTask(grant.url, file, options);
-    active.task = task;
-    try {
-      const result = await (resumeData
-        ? task.resumeAsync()
-        : task.downloadAsync());
-      if (!result && task.state === "paused" && Platform.OS === "ios") {
-        const data = task.savable();
-        if (data.resumeData)
-          iosResumes.set(file.uri, {
-            data,
-            percent: transfer.getState().percent,
-          });
-      }
-      return result;
-    } finally {
-      active.task = undefined;
-    }
-  };
+  }
+  live.setState({ wifiOnly: status.wifiOnly, waiting: status.waiting, progress });
 
-  const androidResume =
-    offset > 0
-      ? {
-          url: grant.url,
-          fileUri: file.uri,
-          isDirectory: false,
-          resumeData: String(offset),
-        }
-      : undefined;
-  // iOS resume data embeds the original URL. Use it while it is valid and
-  // fall back to a fresh task if the OS can no longer resume it.
-  const resumeData = androidResume ?? saved?.data;
-  let downloaded: File | null;
-  try {
-    downloaded = await start(
-      resumeData,
-      androidResume ? Math.floor((100 * offset) / total) : saved?.percent,
-    );
-  } catch (error) {
-    if (!saved || signal.aborted) throw error;
-    downloaded = await start();
-  }
-  if (signal.aborted) {
-    const remaining =
-      Platform.OS === "android" && file.exists
-        ? Math.floor((100 * file.size) / total)
-        : (iosResumes.get(file.uri)?.percent ?? 0);
-    patch(item, { percent: Math.min(99, remaining) });
-    return;
-  }
-  if (!downloaded || downloaded.size !== total) throw new Error("incomplete");
-  if (Date.parse(grant.expiresAt) <= Date.now()) {
-    downloaded.delete();
-    throw new Error("expired");
-  }
-  patch(item, { state: "ready", percent: 100 });
-}
-export async function runQueue() {
-  if (running || watching || !library.persist.hasHydrated()) return;
-  running = true;
-  let serviceStarted = false;
-  try {
-    while (!watching) {
-      const owner = useAuthStore.getState().user?.id;
-      const item = library
-        .getState()
-        .items.find((x) => x.userId === owner && x.state === "queued");
-      if (!item) break;
-      const net = await Network.getNetworkStateAsync();
-      if (
-        !net.isConnected ||
-        (library.getState().wifiOnly &&
-          net.type !== Network.NetworkStateType.WIFI)
-      )
-        break;
-      if (
-        watching ||
-        useAuthStore.getState().user?.id !== owner ||
-        !library
-          .getState()
-          .items.some((x) => same(x, item) && x.state === "queued")
-      )
-        break;
-      const needsService = backgroundService && !serviceStarted;
-      if (needsService && AppState.currentState !== "active") break;
-      const controller = new AbortController();
-      const active: ActiveTransfer = { item, controller };
-      current = active;
-      transfer.setState({
-        id: item.movieId,
-        stage: "preparing",
-        percent: item.percent ?? 0,
+  for (const item of library.getState().items) {
+    if (item.state === "removing") continue;
+    const native = saved.get(downloadId(item));
+    if (native?.state === "removing") {
+      // Cancelled from the notification.
+      patch(item, { state: "removing" });
+    } else if (native && item.grantedAt) {
+      patch(item, {
+        state: native.state,
+        error: native.state === "failed" ? (item.error ?? "transfer") : undefined,
       });
-      try {
-        if (needsService) {
-          try {
-            backgroundService.start(item.title);
-            serviceStarted = true;
-          } catch {
-            throw new Error("background");
-          }
-        }
-        active.finished = processItem(active);
-        await active.finished;
-      } catch (e) {
-        if (!controller.signal.aborted) {
-          const status = (e as { status?: number } | null)?.status;
-          patch(item, {
-            state: "failed",
-            error:
-              status === 409
-                ? "limit"
-                : status === 403
-                  ? "expired"
-                  : status === 503 ||
-                      (transfer.getState().stage === "preparing" &&
-                        status === 404)
-                    ? "preparation"
-                    : e instanceof Error
-                      ? e.message
-                      : "transfer",
-          });
-        }
-      } finally {
-        current = null;
-        transfer.setState(idle);
-      }
+    } else if (!native && item.grantedAt && now - item.grantedAt > HANDOVER_GRACE_MS) {
+      patch(item, { state: "removing" });
     }
-  } catch {
-    /* The next network or foreground event retries queued work. */
-  } finally {
-    running = false;
-    if (serviceStarted) backgroundService?.stop();
+  }
+  for (const item of library.getState().items.filter((x) => x.state === "removing")) {
+    await releaseSlot(item).catch(() => {});
   }
 }
-export function setWifiOnly(enabled: boolean) {
-  library.setState({ wifiOnly: enabled });
-  if (enabled) interrupt(current);
-  void runQueue();
-}
-export function networkChanged(state: Network.NetworkState) {
-  if (
-    !state.isConnected ||
-    (library.getState().wifiOnly &&
-      state.type !== Network.NetworkStateType.WIFI)
-  )
-    interrupt(current);
-  else {
-    void syncRemovals().catch(() => {});
-    void runQueue();
+
+/**
+ * Settles this phone with the server when online: a slot freed from another
+ * device deletes the copy here, and a slot with no copy here is given back.
+ */
+async function reconcile(userId: string) {
+  const asked = Date.now();
+  const [device, slots] = await Promise.all([deviceId(), downloadsApi.slots()]);
+  if (currentUser() !== userId) return;
+  const mine = library.getState().items.filter((x) => x.userId === userId);
+  for (const item of mine) {
+    if (!item.reserved || item.state === "removing" || (item.grantedAt ?? asked) > asked - 5000) continue;
+    if (slots.items.some((s) => s.deviceId === device && s.movieId === item.movieId)) continue;
+    await discard(item);
+    drop(item);
+  }
+  for (const slot of slots.items) {
+    if (slot.deviceId !== device || find({ userId, movieId: slot.movieId })) continue;
+    await downloadsApi.release(slot.movieId, device);
   }
 }
-useAuthStore.subscribe((state, prev) => {
-  if (state.user?.id !== prev.user?.id) {
-    interrupt(current);
-    void runQueue();
+
+/** Until when saved videos may play, asked again so a locked phone unlocks. */
+async function refreshAccess(userId: string) {
+  if (!library.getState().items.some((x) => x.userId === userId)) return;
+  const status = await subscriptionsService.getStatus();
+  if (currentUser() !== userId) return;
+  await rememberExpiry(userId, status.isActive ? status.expiresAt : null);
+}
+
+/** The MP4 downloads of earlier builds are not playable any more. */
+async function forgetOldFormat() {
+  const old = new Directory(Paths.document, "offline-v1");
+  if (old.exists) old.delete();
+  await AsyncStorage.removeItem("myanflix-offline-v1");
+}
+
+const retried = new Set<string>();
+let waking: Promise<void> | null = null;
+
+/** App opened, account changed or network back: pick up where things stopped. */
+export function wake() {
+  return (waking ??= pickUp().finally(() => {
+    waking = null;
+  }));
+}
+
+async function pickUp() {
+  if (!Offline) return;
+  await hydrated();
+  await forgetOldFormat().catch(() => {});
+  await sync();
+  const userId = currentUser();
+  if (!userId) return;
+  await refreshAccess(userId).catch(() => {});
+  await reconcile(userId).catch(() => {});
+  for (const item of library.getState().items.filter((x) => x.userId === userId)) {
+    const stale = !item.grantedAt || Date.now() - item.grantedAt > STALE_LINK_MS;
+    if ((item.state === "queued" || item.state === "downloading") && stale) void handOver(item);
+    else if (item.state === "failed" && item.error === "transfer" && !retried.has(downloadId(item))) {
+      // Once per app session: usually just a link that ran out overnight.
+      retried.add(downloadId(item));
+      void handOver(item);
+    }
   }
-});
+  await Offline.wake().catch(() => {});
+}

@@ -9,3 +9,13 @@ version = "1.0.0"
 android {
   namespace "com.myanflix.downloads"
 }
+
+dependencies {
+  // Keep equal to `androidxMedia3Version` in expo-video: the player and the
+  // downloader must be the same Media3.
+  def media3 = "1.9.1"
+  implementation "androidx.media3:media3-exoplayer:${media3}"
+  implementation "androidx.media3:media3-exoplayer-hls:${media3}"
+  implementation "androidx.media3:media3-datasource:${media3}"
+  implementation "androidx.media3:media3-database:${media3}"
+}

@@ -1,5 +1,6 @@
 import { prioritizePlayer } from "@/downloads/downloads";
 import { useDownloadedSource } from "@/downloads/useDownloadedSource";
+import { Offline } from "@/downloads/native";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AppState, BackHandler, StatusBar, Pressable, Share, View, StyleSheet } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -184,6 +185,12 @@ export function PlayerScreen({ route, navigation }: Props) {
     prioritizePlayer(true);
     return () => prioritizePlayer(false);
   }, [canStream]);
+  // Saved video cannot be screenshotted or screen-recorded.
+  useEffect(() => {
+    if (!localUri) return;
+    void Offline?.setSecure(true);
+    return () => void Offline?.setSecure(false);
+  }, [localUri]);
 
   const movieQuery = useMovie(offlineOnly ? undefined : movieId);
   const streamQuery = useStreamInfo(canStream ? movieId : undefined);
@@ -468,13 +475,9 @@ export function PlayerScreen({ route, navigation }: Props) {
    * suppresses it. Conflating the two is what made a fresh install turn the
    * default track off.
    */
-  const localSubtitles = useMemo(() => subtitleTracks.map((track) => ({
-    ...track,
-    language: track.language?.replace(/^(eng|mya|bur)(?=$|[-_])/i, (language) =>
-      language.toLowerCase() === "eng" ? "en" : "my"),
-  })), [subtitleTracks]);
+  const localSubtitles = download.subtitles;
   const defaultSubtitleLanguage = localUri
-    ? localSubtitles[0]?.language ?? localSubtitles[0]?.label ?? null
+    ? (localSubtitles.find((track) => track.isDefault) ?? localSubtitles[0])?.language ?? null
     : streamQuery.data?.status === "ready" ? streamQuery.data.defaultSubtitleLanguage : null;
   const subtitleLanguage =
     preferredSubtitleLanguage === undefined ? defaultSubtitleLanguage : preferredSubtitleLanguage;
@@ -497,7 +500,7 @@ export function PlayerScreen({ route, navigation }: Props) {
    * expo-video reports no cues at all, and its own renderer cannot be styled
    * or moved clear of the control bar. See SubtitleOverlay.
    */
-  const cuesQuery = useSubtitleCues(localUri ? null : remoteSubtitle);
+  const cuesQuery = useSubtitleCues(activeSubtitle);
   /**
    * The tick moves 4x/s; the caption changes every few seconds. Holding the
    * previous array whenever the visible text is identical lets the memoized
@@ -1769,7 +1772,13 @@ export function PlayerScreen({ route, navigation }: Props) {
   if (offlineOnly && !localUri) {
     return (
       <View style={styles.center} accessibilityRole="alert">
-        <ThemedText>{download.expired ? t.downloads.expired : t.downloads.unavailable}</ThemedText>
+        <ThemedText>
+          {download.clockChanged
+            ? t.downloads.clockChanged
+            : download.expired
+              ? t.downloads.expired
+              : t.downloads.unavailable}
+        </ThemedText>
         <Button title={t.common.back} variant="secondary" onPress={() => navigation.goBack()} />
       </View>
     );
@@ -1877,12 +1886,11 @@ export function PlayerScreen({ route, navigation }: Props) {
             // of the previous episode's in-flight seek or subtitle bookkeeping.
             key={movieId}
             playlistUrl={sourceUrl}
-            contentType={localUri ? "progressive" : "hls"}
             paused={!isPlaying}
             rate={preferredSpeed}
             volume={1}
             muted={muted}
-            subtitleTrack={localUri ? (localSubtitle ? subtitleTracks[localSubtitles.indexOf(localSubtitle)] : null) : nativeFallbackTrack}
+            subtitleTrack={localUri ? null : nativeFallbackTrack}
             subtitleTracksReady={subtitleTracks.length > 0}
             onSubtitleTracksChange={handleSubtitleTracksChange}
             onProgress={handleVideoProgress}

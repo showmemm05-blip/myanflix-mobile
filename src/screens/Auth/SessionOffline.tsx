@@ -1,3 +1,4 @@
+import { canDownload } from "@/downloads/native";
 import { useNavigation, type NavigationProp } from "@react-navigation/native";
 import type { RootStackParamList } from "@/navigation/types";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -77,7 +78,14 @@ export function SessionOfflineScreen() {
               void retry();
             }}
           />
-          <AuthButton title={t.downloads.library} icon="download-outline" variant="secondary" onPress={()=>navigation.navigate("OfflineLibrary")}/>
+          {canDownload && (
+            <AuthButton
+              title={t.downloads.library}
+              icon="download-outline"
+              variant="secondary"
+              onPress={() => navigation.navigate("OfflineLibrary")}
+            />
+          )}
           <AuthButton
             title={t.common.logOut}
             icon="log-out-outline"

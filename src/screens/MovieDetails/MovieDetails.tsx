@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { KeyboardAvoidingView, Platform, Share, StyleSheet, View, type ScrollViewInstance } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAnimatedRef, useReducedMotion } from "react-native-reanimated";
@@ -28,6 +28,10 @@ import { qualityBadgeLabel } from "@/components/movie/mediaItems";
 import { CommentsSection } from "@/components/comments/CommentsSection";
 import { KeyboardLiftScrollView } from "@/components/common/KeyboardLiftScrollView";
 import { useMovie, useMovies } from "@/hooks/useMovies";
+import { DownloadSheet } from "@/downloads/DownloadSheet";
+import { resume } from "@/downloads/downloads";
+import { canDownload } from "@/downloads/native";
+import { useTitleDownload } from "@/downloads/useTitleDownload";
 import { useSubscriptionStatus } from "@/hooks/useSubscription";
 import { useIsInWatchlist, useToggleWatchlist } from "@/hooks/useWatchlist";
 import { useDockClearance } from "@/hooks/useDockClearance";
@@ -145,6 +149,9 @@ export function MovieDetailsScreen({ route, navigation }: Props) {
     scrollRef.current?.scrollTo({ y: Math.max(0, commentsY.current - insets.top - TOP_BAR_ROW), animated: true });
   }, [insets.top]);
 
+  const download = useTitleDownload(movieId);
+  const [pickingQuality, setPickingQuality] = useState(false);
+
   const actions = useMemo<DetailAction[]>(
     () => [
       {
@@ -156,15 +163,27 @@ export function MovieDetailsScreen({ route, navigation }: Props) {
         selected: isFavorite,
         onPress: () => toggleWatchlist.mutate(movieId),
       },
-      { key:"download",icon:"download-outline",label:t.downloads.download,onPress:()=>{
-        if (!movie) return;
-        if (subscriptionQuery.data && !subscriptionQuery.data.isActive) handleSubscribe();
-        else navigation.navigate("OfflineLibrary",{movieId,title:movie.title,duration:movie.duration});
-      }},
+      ...(canDownload
+        ? [
+            {
+              key: "download",
+              icon: download.icon,
+              iconColor: download.color,
+              label: download.label,
+              onPress: () => {
+                if (!movie) return;
+                if (download.item?.state === "failed") void resume(download.item);
+                else if (download.item) navigation.navigate("OfflineLibrary");
+                else if (subscriptionQuery.data && !subscriptionQuery.data.isActive) handleSubscribe();
+                else setPickingQuality(true);
+              },
+            },
+          ]
+        : []),
       { key: "comments", icon: "chatbubble-outline", label: t.comments.heading, onPress: scrollToComments },
     ],
     // toggleWatchlist.mutate is stable for the observer's life.
-    [movie,subscriptionQuery.data,handleSubscribe,navigation,isFavorite, t, movieId, scrollToComments, toggleWatchlist.mutate],
+    [movie,subscriptionQuery.data,handleSubscribe,navigation,isFavorite, t, movieId, scrollToComments, toggleWatchlist.mutate, download.icon, download.color, download.label, download.item],
   );
 
   if (movieQuery.isLoading) {
@@ -304,6 +323,14 @@ export function MovieDetailsScreen({ route, navigation }: Props) {
         onRightPress={handleShare}
         rightAccessibilityLabel={t.movie.share}
       />
+      {canDownload && (
+        <DownloadSheet
+          visible={pickingQuality}
+          heading={movie.title}
+          items={[{ movieId, title: movie.title, posterUrl: movie.posterUrl ?? movie.coverUrl }]}
+          onClose={() => setPickingQuality(false)}
+        />
+      )}
     </View>
   );
 }

@@ -1,9 +1,8 @@
 import { LuckyDrawScreen } from "@/lucky-draw/LuckyDrawScreen";
 import { LuckyNumbersScreen } from "@/lucky-draw/LuckyNumbersScreen";
-import { AppState } from "react-native";
-import * as Network from "expo-network";
 import { OfflineLibrary } from "@/downloads/DownloadScreens";
-import { library, networkChanged, runQueue, rememberExpiry, syncRemovals } from "@/downloads/downloads";
+import { rememberExpiry } from "@/downloads/access";
+import { useDownloadService } from "@/downloads/useDownloadService";
 import { useSubscriptionStatus } from "@/hooks/useSubscription";
 import { useEffect } from "react";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
@@ -35,14 +34,7 @@ export function RootNavigator() {
   useEffect(() => {
     if (userId && subscription.data) void rememberExpiry(userId,subscription.data.isActive ? subscription.data.expiresAt : null).catch(()=>{});
   }, [userId, subscription.data]);
-  useEffect(() => {
-    const wake = () => { void syncRemovals().catch(()=>{}); void runQueue(); };
-    wake();
-    const hydrated = library.persist.onFinishHydration(wake);
-    const connection = Network.addNetworkStateListener(networkChanged);
-    const foreground = AppState.addEventListener("change", state => { if (state === "active") wake(); });
-    return () => { hydrated(); connection.remove(); foreground.remove(); };
-  },[userId]);
+  useDownloadService();
 
   /**
    * Reader prefs hydrate HERE, not in BookReader, because the reader stopped

@@ -1,3 +1,4 @@
+import { canDownload } from "@/downloads/native";
 import { StyleSheet, View, useWindowDimensions } from "react-native";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { PressableScale } from "@/components/ui/PressableScale";
@@ -18,7 +19,9 @@ export function ProfileLibrary({ onOpenFavorites, onOpenHistory, onOpenDownloads
   const shortcuts: { label: string; icon: keyof typeof Ionicons.glyphMap; onPress: () => void }[] = [
     { label: t.profile.myList, icon: "bookmark-outline", onPress: onOpenFavorites },
     { label: t.profile.watchHistory, icon: "time-outline", onPress: onOpenHistory },
-    { label: t.downloads.library, icon: "download-outline", onPress: onOpenDownloads },
+    ...(canDownload
+      ? [{ label: t.downloads.library, icon: "download-outline" as const, onPress: onOpenDownloads }]
+      : []),
   ];
 
   return (

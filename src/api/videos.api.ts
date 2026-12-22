@@ -13,7 +13,8 @@ export interface WatchProgressEntry {
 
 export const videosApi = {
   getStreamInfo(movieId: string, options: RequestSignalOptions = {}) {
-    return apiClient.get<StreamInfo>(`/videos/${movieId}/stream`, options);
+    // lock=1: send the video pieces locked, with the key to open them.
+    return apiClient.get<StreamInfo>(`/videos/${movieId}/stream?lock=1`, options);
   },
 
   getMyWatchHistory(pagination: PaginationParams = {}, options: RequestSignalOptions = {}) {
