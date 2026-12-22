@@ -786,6 +786,8 @@ export const mm = {
     popularMovies: "လူကြိုက်များသော ရုပ်ရှင်များ",
     browseCategories: "အမျိုးအစားများ ကြည့်ရှုရန်",
     browseCategoriesBody: "အမျိုးအစားအလိုက် ရုပ်ရှင်များ ရှာဖွေပါ",
+    browseSeriesCategoriesBody: "အမျိုးအစားအလိုက် ဇာတ်လမ်းတွဲများ ရှာဖွေပါ",
+    browseBookCategoriesBody: "အမျိုးအစားအလိုက် စာအုပ်များ ရှာဖွေပါ",
     rankA11y: "နံပါတ် {n}",
     ratedA11y: "အဆင့် {n}",
     watchNowA11y: "{title} ကို ယခု ကြည့်ရန်",

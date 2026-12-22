@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   Keyboard,
   Pressable,
@@ -37,10 +37,12 @@ import {
 } from "@/components/search/filters";
 import { FilterRow } from "@/components/search/FilterBar";
 import { SortFilterSheet } from "@/components/search/SortFilterSheet";
-import { MoviePosterCell, SeriesPosterCell } from "@/components/search/PosterCell";
-import { PeopleRail } from "@/components/search/PeopleRail";
+import { BookPosterCell, MoviePosterCell, SeriesPosterCell } from "@/components/search/PosterCell";
+import { PeopleRail, PeopleRailSkeleton, type RailPerson } from "@/components/search/PeopleRail";
 import { RecentSearches } from "@/components/search/RecentSearches";
 import { TrendingSection, TrendingSkeleton } from "@/components/search/TrendingSection";
+import { CategoriesOverlay } from "@/components/hub/CategoriesOverlay";
+import { useSearchCategory } from "@/components/search/useSearchCategory";
 import { BrowseEntry } from "@/components/search/BrowseEntry";
 import { SearchEverythingLink } from "@/components/search/SearchEverythingLink";
 import { NextPageFooter } from "@/components/search/NextPageFooter";
@@ -65,12 +67,12 @@ import { useMovies, useMoviesInfinite } from "@/hooks/useMovies";
 import { movieRecommendationsKey } from "@/hooks/useMovieRecommendations";
 import { seriesRecommendationsKey } from "@/hooks/useSeriesRecommendations";
 import { useCategories } from "@/hooks/useCategories";
-import { seriesInfiniteOptions, useSeriesList, useSeriesInfinite } from "@/hooks/useSeries";
+import { seriesInfiniteOptions, useSeriesInfinite } from "@/hooks/useSeries";
 import { useActorRail } from "@/hooks/useActors";
-import { useBooksInfinite, useBooksList } from "@/hooks/useBooks";
+import { useAuthorRail } from "@/hooks/useBookAuthors";
+import { useBooksInfinite } from "@/hooks/useBooks";
 import { useSubscriptionStatus } from "@/hooks/useSubscription";
 import { useDockClearance } from "@/hooks/useDockClearance";
-import { BookCard } from "@/components/books/BookCard";
 import { useAuthStore } from "@/store/authStore";
 import { useSearchFiltersStore } from "@/store/searchFiltersStore";
 import { useRecentSearchesStore } from "@/store/recentSearchesStore";
@@ -81,7 +83,6 @@ import { useLanguage } from "@/localization/LanguageProvider";
 import { hasAccess, movieAccessType } from "@/utils/access";
 import { theme } from "@/theme";
 import type { MainTabParamList, RootStackParamList, SearchStackParamList } from "@/navigation/types";
-import type { ActorListItem } from "@/api/actors.api";
 import type { Movie } from "@/types/movie";
 import type { SeriesListItem } from "@/types/series";
 
@@ -102,15 +103,8 @@ type ResultsTab = Exclude<Tab, "all">;
 
 /** Both frontends page the filtered catalog with this (backend caps at 100). */
 const PAGE_SIZE = 30;
-/**
- * How much of a catalogue the screen shows before a search — three, the
- * owner's number: the sections are a taste, and "See all" opens that
- * catalogue's hub on the Media tab. The books shelf asks the server for
- * exactly that many rather than slicing a bigger page.
- */
+/** The All tab keeps its short top-rated preview. */
 const IDLE_MOVIE_COUNT = 3;
-const IDLE_SERIES_COUNT = 3;
-const BOOK_SHELF_LIMIT = 3;
 /**
  * "Trending searches" — the owner's approved section, filled with the
  * most-watched titles (there is no search-trend data). Five rows, the board's.
@@ -142,32 +136,6 @@ function GridRowGap() {
 function PosterRow({ grid, children }: { grid: SearchGridLayout; children: ReactNode }) {
   return <View style={[styles.posterRow, { columnGap: grid.gap, rowGap: grid.rowGap }]}>{children}</View>;
 }
-
-/**
- * One book on the Books shelf. BookCard takes a bare `onPress`, so the
- * per-book arrow is built HERE, behind memo: built inline in the screen it
- * would be a fresh function on every keystroke and re-render all three cards.
- */
-const ShelfBookCard = memo(function ShelfBookCard({
-  book,
-  width,
-  onOpen,
-}: {
-  book: Book;
-  width: number;
-  onOpen: (book: Book) => void;
-}) {
-  return (
-    <BookCard
-      title={book.title}
-      author={book.author}
-      coverUrl={book.coverUrl}
-      category={book.categories[0]?.name}
-      width={width}
-      onPress={() => onOpen(book)}
-    />
-  );
-});
 
 /** What a result grid's automatic paging reads from its infinite query. */
 interface PagedQuery {
@@ -202,23 +170,23 @@ function useAutoPaging({
   isLoading,
   isPlaceholderData,
   fetchNextPage,
-}: PagedQuery): () => void {
+}: PagedQuery, listKey: string): () => void {
   const canPage = hasNextPage && !isFetchNextPageError;
   const newAnswer = isLoading || isPlaceholderData;
   const refetching = isFetching && !isFetchingNextPage && !newAnswer;
-  const endPending = useRef(false);
+  const endPending = useRef<string | null>(null);
   const onEndReached = useCallback(() => {
     if (!canPage || isFetchingNextPage || newAnswer) return;
-    if (refetching) endPending.current = true;
+    if (refetching) endPending.current = listKey;
     else void fetchNextPage({ cancelRefetch: false });
-  }, [canPage, isFetchingNextPage, newAnswer, refetching, fetchNextPage]);
+  }, [canPage, isFetchingNextPage, newAnswer, refetching, fetchNextPage, listKey]);
   useEffect(() => {
-    if (newAnswer) endPending.current = false;
+    if (newAnswer || endPending.current !== listKey) endPending.current = null;
     else if (endPending.current && canPage && !isFetching) {
-      endPending.current = false;
+      endPending.current = null;
       void fetchNextPage({ cancelRefetch: false });
     }
-  }, [newAnswer, canPage, isFetching, fetchNextPage]);
+  }, [newAnswer, canPage, isFetching, fetchNextPage, listKey]);
   return onEndReached;
 }
 
@@ -260,25 +228,14 @@ function IdleError({ onRetry }: { onRetry: () => void }) {
  *               state) the quiet "Search everything for “rain”" link, which
  *               REPLACES this screen with itself unlocked, on All, carrying
  *               the term (`term`).
- *   Under pills Movies/Series, with a COMMITTED term or any filter active:
+ *   Under pills Movies/Series, when a filter is active:
  *               the filter row — the Sort & filter pill, then a removable
  *               chip per active value (the genre or category carried over
  *               from the Media page included) and Clear all.
- *   No term committed, by scope:
- *     All / Movies   recent searches → Trending searches (most watched) →
- *                    Browse categories → Popular movies (top rated, 3).
- *     Series         recent searches → New series (3).
- *     Books          recent searches → New on the shelf (3); a guest gets
- *                    the "sign in to search books" note instead.
- *                    Each "See all" opens that catalogue's hub on the Media
- *                    root (the chip), where the full list lives.
- *   Movies, term committed — grid header = [People rail] + count row with
- *               the People pill (and Filter, when the filter row is not
- *               showing) → infinite 3-column poster grid. No movies but
- *               matching people → the header alone, in a scroll.
- *   Series, term committed — count row → infinite poster grid.
- *   Books, term committed — count row with the Authors pill → the cover
- *               grid (members).
+ *   All keeps recent searches, trending, Browse and a short Popular movies preview.
+ *   Movies, Series and Books share a discovery grid with recents, a people
+ *   row and a category picker. A committed term replaces the discovery header
+ *   with matching people and the count. Book and author queries require a session.
  *   A term committed on All lands on Movies.
  *
  * The names pill is CONTEXTUAL: People → ActorsList on Movies and Series,
@@ -316,7 +273,6 @@ export function SearchScreen({ navigation, route }: Props) {
    */
   const glass = useGlassBar(BAR_ROWS_ESTIMATE);
   const idleScrollRef = useAnimatedRef<ScrollViewInstance>();
-  const headerOnlyScrollRef = useAnimatedRef<ScrollViewInstance>();
   const gridRef = useAnimatedRef<FlatList>();
   /** A non-scrolling body state (an empty or error message) fills the page below the bar. */
   const underBar = useMemo(() => [styles.fill, { paddingTop: glass.barHeight }], [glass.barHeight]);
@@ -417,36 +373,23 @@ export function SearchScreen({ navigation, route }: Props) {
     [setMovieFilters, setSeriesFilters],
   );
 
-  /* ---- before a search: each scope's suggestions, deliberately unfiltered ----
-   * Asked only while that scope is on screen; React Query keeps what came
-   * back, so switching back is instant.
-   */
-  const movieScope = tab === "all" || tab === "movies";
-  // Top-rated first: the three "Popular movies" are the best-rated three,
-  // which "See all" then widens.
-  const railsQuery = useMovies({ limit: IDLE_MOVIE_COUNT, sort: "rating" }, { enabled: movieScope });
-  /**
-   * "Trending searches": the most-watched titles. Its own small request; if it
-   * fails or comes back empty the section is simply not drawn — it is a
-   * recommendation, and the rest of the scope must not depend on it. Not on
-   * a LOCKED search: its cleared state is recents and Popular movies alone
-   * (MediaSearchMovies.dc.html, "cleared"), so it never asks.
-   */
-  const trendingQuery = useMovies({ limit: TRENDING_COUNT, sort: "mostViewed" }, { enabled: movieScope && !locked });
-  const trendingMovies = useMemo(() => trendingQuery.data?.items ?? [], [trendingQuery.data]);
-  const seriesRailQuery = useSeriesList({ limit: IDLE_SERIES_COUNT }, { enabled: tab === "series" });
-
-  /**
-   * The books shelf. Newest-first is simply what /books returns, so there is
-   * nothing to sort — the first row IS "new on the shelf".
-   *
-   * The library is MEMBERS-ONLY (/books 401s a guest while movies and series
-   * read publicly), so the query is gated on the session: a signed-out viewer
-   * never asks, and gets the sign-in note rather than a failure.
-   */
+  const hasTerm = committedTerm.length > 0;
+  const showAllTab = tab === "all" && !hasTerm;
+  const browsing = !hasTerm && !showAllTab;
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
-  const bookShelfQuery = useBooksList({ limit: BOOK_SHELF_LIMIT }, { enabled: isAuthenticated && tab === "books" });
-  const shelfBooks = useMemo(() => bookShelfQuery.data?.items ?? [], [bookShelfQuery.data]);
+  const booksLocked = resultsTab === "books" && !isAuthenticated;
+  const category = useSearchCategory(resultsTab, browsing, isAuthenticated);
+  const [categoriesOpen, setCategoriesOpen] = useState(false);
+  const openCategories = useCallback(() => {
+    Keyboard.dismiss();
+    setCategoriesOpen(true);
+  }, []);
+  const closeCategories = useCallback(() => setCategoriesOpen(false), []);
+
+  // Most watched and top rated are exclusive to All.
+  const railsQuery = useMovies({ limit: IDLE_MOVIE_COUNT, sort: "rating" }, { enabled: showAllTab });
+  const trendingQuery = useMovies({ limit: TRENDING_COUNT, sort: "mostViewed" }, { enabled: showAllTab });
+  const trendingMovies = useMemo(() => trendingQuery.data?.items ?? [], [trendingQuery.data]);
 
   /**
    * What the play disc on a poster may do — the same `hasAccess` rule
@@ -454,22 +397,21 @@ export function SearchScreen({ navigation, route }: Props) {
    * Gated on the session: the endpoint 401s a guest, and a guest is simply
    * not subscribed.
    */
-  const subscriptionQuery = useSubscriptionStatus({ enabled: isAuthenticated });
+  const subscriptionQuery = useSubscriptionStatus({ enabled: isAuthenticated && resultsTab === "movies" });
   const isSubscribed = subscriptionQuery.data?.isActive ?? false;
 
-  // The filtered catalog queries. Every filter travels to the backend — there
-  // is ZERO client-side catalog filtering or sorting on this screen.
-  // `committedTerm`, never `searchText`: a keystroke must not change the key.
-  // Nothing is asked before a term is committed: the lists without one are
-  // the Media root's hubs.
-  const hasTerm = committedTerm.length > 0;
+  // Only the visible tab asks for titles. A keystroke changes suggestions alone.
   const moviesQuery = useMoviesInfinite(
-    { search: committedTerm || undefined, ...movieFiltersToQuery(movieFilters), limit: PAGE_SIZE },
-    { enabled: hasTerm && resultsTab === "movies" },
+    hasTerm
+      ? { search: committedTerm, ...movieFiltersToQuery(movieFilters), limit: PAGE_SIZE }
+      : { ...category.query, limit: PAGE_SIZE },
+    { enabled: !showAllTab && resultsTab === "movies" },
   );
   const seriesQuery = useSeriesInfinite(
-    { search: committedTerm || undefined, ...seriesFiltersToQuery(seriesFilters), limit: PAGE_SIZE },
-    { enabled: hasTerm && resultsTab === "series" },
+    hasTerm
+      ? { search: committedTerm, ...seriesFiltersToQuery(seriesFilters), limit: PAGE_SIZE }
+      : { ...category.query, limit: PAGE_SIZE },
+    { enabled: resultsTab === "series" },
   );
   const movies = useMemo(() => moviesQuery.data?.pages.flatMap((page) => page.items) ?? [], [moviesQuery.data]);
   const queryClient = useQueryClient();
@@ -490,50 +432,28 @@ export function SearchScreen({ navigation, route }: Props) {
   }, [committedTerm, movies, moviesQuery.isPlaceholderData, resultsTab]);
   const series = useMemo(() => seriesQuery.data?.pages.flatMap((page) => page.items) ?? [], [seriesQuery.data]);
 
-  // Browse credited actors before searching. Once a term is committed, the
-  // same rail shows matching names in the current catalogue.
   const actorCredits = tab === "movies" || tab === "series" ? tab : undefined;
   const actorsQuery = useActorRail(actorCredits, committedTerm);
-  const actors = actorsQuery.data?.items;
-
-  // Books are searched exactly like movies and series — same term, same grid.
-  // PAGE_SIZE, like the two grids above: `limit` is part of the cache key.
-  // Gated like the shelf: /books 401s a guest, so an ungated grid would turn
-  // "you need an account" into an error that blames the connection.
+  const authorsQuery = useAuthorRail(committedTerm, isAuthenticated && tab === "books");
+  const peopleQuery = resultsTab === "books" ? authorsQuery : actorsQuery;
   const booksQuery = useBooksInfinite(
-    { search: committedTerm || undefined, limit: PAGE_SIZE },
-    { enabled: isAuthenticated && hasTerm },
+    { search: committedTerm || undefined, categoryId: category.query.categoryId, limit: PAGE_SIZE },
+    { enabled: isAuthenticated && tab === "books" },
   );
   const books = useMemo(() => booksQuery.data?.pages.flatMap((page) => page.items) ?? [], [booksQuery.data]);
-  // Shared by the books grid and the shelf, and stable so neither one's
-  // memoized cells are rebuilt by a keystroke in the field above them.
   const goToBookDetails = useCallback(
     (book: Book) => navigation.navigate("BookDetails", { bookId: book.id }),
     [navigation],
   );
   const renderBookItem = useCallback(
-    ({ item }: { item: Book }) => (
-      <BookCard
-        title={item.title}
-        author={item.author}
-        coverUrl={item.coverUrl}
-        category={item.categories[0]?.name}
-        width={grid.cellWidth}
-        onPress={() => goToBookDetails(item)}
-      />
+    ({ item }: ListRenderItemInfo<Book>) => (
+      <BookPosterCell book={item} width={grid.cellWidth} onPress={goToBookDetails} />
     ),
     [grid.cellWidth, goToBookDetails],
   );
-  const bookKeyExtractor = useCallback((item: Book) => item.id, []);
 
   /** "Popular movies" — the top-rated three. Sliced in the memo so identity holds across keystrokes. */
   const popularMovies = useMemo(() => (railsQuery.data?.items ?? []).slice(0, IDLE_MOVIE_COUNT), [railsQuery.data]);
-  /** "New series" — the first three of the newest. */
-  const newSeries = useMemo(
-    () => (seriesRailQuery.data?.items ?? []).slice(0, IDLE_SERIES_COUNT),
-    [seriesRailQuery.data],
-  );
-
   /** The visible results' active-filter count — books have no filters, so 0 there. */
   const activeFilterCount =
     resultsTab === "series"
@@ -546,8 +466,8 @@ export function SearchScreen({ navigation, route }: Props) {
    * active), the genre or category carried over from the Media page
    * included. Each chip's ✕ removes just its own value, in place.
    */
-  const categoriesQuery = useCategories();
   const movieCategoryId = movieFilters.categoryId;
+  const categoriesQuery = useCategories({ enabled: resultsTab === "movies" && !!movieCategoryId });
   const categoryName = useMemo(
     () => (movieCategoryId ? (categoriesQuery.data?.find((c) => c.id === movieCategoryId)?.name ?? null) : null),
     [movieCategoryId, categoriesQuery.data],
@@ -577,9 +497,12 @@ export function SearchScreen({ navigation, route }: Props) {
     (item: SeriesListItem) => navigation.navigate("SeriesDetails", { seriesId: item.id }),
     [navigation],
   );
-  const goToActorDetails = useCallback(
-    (actor: ActorListItem) => navigation.navigate("ActorDetails", { actorId: actor.id }),
-    [navigation],
+  const openPerson = useCallback(
+    ({ id }: RailPerson) => {
+      if (resultsTab === "books") navigation.navigate("AuthorDetails", { authorId: id });
+      else navigation.navigate("ActorDetails", { actorId: id });
+    },
+    [navigation, resultsTab],
   );
   /** The door to the Browse page (registered on every stack by the titles area). */
   const openBrowse = useCallback(() => navigation.navigate("Browse"), [navigation]);
@@ -611,6 +534,10 @@ export function SearchScreen({ navigation, route }: Props) {
     [navigation, actorCredits],
   );
   const openAuthors = useCallback(() => navigation.navigate("AuthorsList"), [navigation]);
+  const signIn = useCallback(() => {
+    const root = navigation.getParent()?.getParent();
+    if (root?.getState()?.routeNames.includes("Auth")) navigation.navigate("Auth", { screen: "Login" });
+  }, [navigation]);
   /** The filter row's Clear and the no-results Reset — the VISIBLE results' filters only. */
   const clearTabFilters = useCallback(() => {
     if (resultsTab === "series") resetSeriesFilters();
@@ -929,66 +856,46 @@ export function SearchScreen({ navigation, route }: Props) {
   );
   const renderMovieItem = useCallback(
     ({ item }: ListRenderItemInfo<Movie>) => (
-      <MoviePosterCell movie={item} width={grid.cellWidth} onPress={openMovieResult} onWatch={watchMovieResult} markNew />
+      <MoviePosterCell
+        movie={item}
+        width={grid.cellWidth}
+        onPress={hasTerm ? openMovieResult : goToMovieDetails}
+        onWatch={hasTerm ? watchMovieResult : watchMovie}
+        markNew
+      />
     ),
-    [grid.cellWidth, openMovieResult, watchMovieResult],
+    [grid.cellWidth, hasTerm, openMovieResult, goToMovieDetails, watchMovieResult, watchMovie],
   );
   const renderSeriesItem = useCallback(
     ({ item }: ListRenderItemInfo<SeriesListItem>) => (
-      <SeriesPosterCell series={item} width={grid.cellWidth} onPress={openSeriesResult} markNew />
+      <SeriesPosterCell series={item} width={grid.cellWidth} onPress={hasTerm ? openSeriesResult : goToSeriesDetails} markNew />
     ),
-    [grid.cellWidth, openSeriesResult],
+    [grid.cellWidth, hasTerm, openSeriesResult, goToSeriesDetails],
   );
 
-  /**
-   * Stable grid props. FlatList is a PureComponent, so a fresh arrow or a fresh
-   * `<RefreshControl>` element would force a whole VirtualizedList pass on
-   * every keystroke — exactly what the committed-term model exists to prevent.
-   * query-core binds `refetch` and `fetchNextPage` once, so these hold. Each
-   * grid pages by itself, one page at a time (useAutoPaging).
-   */
-  const moviesEndReached = useAutoPaging(moviesQuery);
-
-  const moviesRefreshControl = useMemo(
+  const activeQuery = resultsTab === "books" ? booksQuery : resultsTab === "series" ? seriesQuery : moviesQuery;
+  const listKey = hasTerm ? `${resultsTab}:search:${committedTerm}` : `${tab}:browse:${category.key}`;
+  const onEndReached = useAutoPaging(activeQuery, listKey);
+  const { fetchNextPage, refetch, isFetchingNextPage, isRefetching } = activeQuery;
+  const retryNextPage = useCallback(() => void fetchNextPage({ cancelRefetch: false }), [fetchNextPage]);
+  const refreshGrid = useCallback(() => {
+    void refetch();
+    void peopleQuery.refetch();
+  }, [refetch, peopleQuery.refetch]);
+  const refreshing = (isRefetching && !isFetchingNextPage) || peopleQuery.isRefetching;
+  const refreshControl = useMemo(
     () => (
       <RefreshControl
-        refreshing={moviesQuery.isRefetching && !moviesQuery.isFetchingNextPage}
-        onRefresh={() => void moviesQuery.refetch()}
+        refreshing={refreshing}
+        onRefresh={refreshGrid}
         tintColor={theme.colors.primary}
         colors={[theme.colors.primary]}
         progressBackgroundColor={theme.colors.surface}
         progressViewOffset={glass.barHeight}
       />
     ),
-    [moviesQuery.isRefetching, moviesQuery.isFetchingNextPage, moviesQuery.refetch, glass.barHeight],
+    [refreshing, refreshGrid, glass.barHeight],
   );
-
-  const seriesEndReached = useAutoPaging(seriesQuery);
-
-  const seriesRefreshControl = useMemo(
-    () => (
-      <RefreshControl
-        refreshing={seriesQuery.isRefetching && !seriesQuery.isFetchingNextPage}
-        onRefresh={() => void seriesQuery.refetch()}
-        tintColor={theme.colors.primary}
-        colors={[theme.colors.primary]}
-        progressBackgroundColor={theme.colors.surface}
-        progressViewOffset={glass.barHeight}
-      />
-    ),
-    [seriesQuery.isRefetching, seriesQuery.isFetchingNextPage, seriesQuery.refetch, glass.barHeight],
-  );
-
-  const booksEndReached = useAutoPaging(booksQuery);
-  /** The footer's inline Retry after a failed page — the one call the guards above leave to the user. */
-  const fetchNextMovies = moviesQuery.fetchNextPage;
-  const fetchNextSeries = seriesQuery.fetchNextPage;
-  const fetchNextBooks = booksQuery.fetchNextPage;
-  const retryNextPage = useCallback(() => {
-    const fetchNext =
-      resultsTab === "series" ? fetchNextSeries : resultsTab === "books" ? fetchNextBooks : fetchNextMovies;
-    void fetchNext({ cancelRefetch: false });
-  }, [resultsTab, fetchNextMovies, fetchNextSeries, fetchNextBooks]);
 
   /**
    * Hoisted: this strip sits right under the field and none of it can change
@@ -1005,71 +912,23 @@ export function SearchScreen({ navigation, route }: Props) {
   );
   const handleTabChange = useCallback((v: string) => setTab(v as Tab), []);
 
-  /**
-   * Per-tab query facts, read off the one query that owns the visible grid.
-   * Spelled out per tab so each value keeps its own concrete type.
-   */
-  const resultTotal =
-    resultsTab === "series"
-      ? seriesQuery.data?.pages[0]?.total
-      : resultsTab === "books"
-        ? booksQuery.data?.pages[0]?.total
-        : moviesQuery.data?.pages[0]?.total;
-  /**
-   * The grid on screen is the PREVIOUS term's, held over by keepPreviousData.
-   * It stays interactive but fades, and the count above it becomes a skeleton
-   * bar, so a fresh number is never read as a caption for stale posters.
-   */
-  const resultsStale =
-    resultsTab === "series"
-      ? seriesQuery.isPlaceholderData
-      : resultsTab === "books"
-        ? booksQuery.isPlaceholderData
-        : moviesQuery.isPlaceholderData;
-  const isFetchingNextPage =
-    resultsTab === "series"
-      ? seriesQuery.isFetchingNextPage
-      : resultsTab === "books"
-        ? booksQuery.isFetchingNextPage
-        : moviesQuery.isFetchingNextPage;
-  /**
-   * The automatic next page failed and there is still more to load — the
-   * footer then offers an inline Retry (scrolling cannot retry: the end of
-   * the list was already reached).
-   */
-  const nextPageFailed =
-    resultsTab === "series"
-      ? seriesQuery.isFetchNextPageError && seriesQuery.hasNextPage
-      : resultsTab === "books"
-        ? booksQuery.isFetchNextPageError && booksQuery.hasNextPage
-        : moviesQuery.isFetchNextPageError && moviesQuery.hasNextPage;
-  /**
-   * The whole-grid error state, per tab. TanStack v5 flips `isError` for a
-   * failed NEXT page too, but the pages already loaded are still in hand —
-   * so only a first-page (or refresh) failure swaps the grid for the error
-   * state; a next-page failure keeps the grid and its inline Retry footer.
-   */
-  const moviesFailed = moviesQuery.isError && !moviesQuery.isFetchNextPageError;
-  const seriesFailed = seriesQuery.isError && !seriesQuery.isFetchNextPageError;
-  const booksFailed = booksQuery.isError && !booksQuery.isFetchNextPageError;
-  const tabQueryError = resultsTab === "movies" ? moviesFailed : resultsTab === "series" ? seriesFailed : false;
-  /*
-   * No busy glyph in the field: the boards forbid spinners (AREA-NOTES), and
-   * a commit already shows itself — the held-over grid fades and its count
-   * turns into a skeleton bar, a first load draws skeleton cells, the next
-   * page a skeleton row and a refresh the platform's pull indicator.
-   */
+  const resultTotal = activeQuery.data?.pages[0]?.total;
+  const resultsStale = activeQuery.isPlaceholderData;
+  const nextPageFailed = activeQuery.isFetchNextPageError && activeQuery.hasNextPage;
+  const tabQueryError = activeQuery.isError && !activeQuery.data;
 
-  /**
-   * The filter row under the pills — Movies and Series: with a committed term
-   * (results), or before one while any filter is active, so what a search
-   * will be narrowed by is in view and removable. While the grid is in its
-   * error state the row stays only if something is active, so Clear all
-   * remains reachable.
-   */
-  const showFilterRow =
-    (resultsTab === "movies" || resultsTab === "series") &&
-    (activeFilterCount > 0 || (hasTerm && !tabQueryError));
+  // Only hold previous results between searches in the same tab. A catalogue
+  // or a different category must never appear as an answer to a new query.
+  const lastSearchTab = useRef<ResultsTab | null>(null);
+  useEffect(() => {
+    if (!hasTerm) lastSearchTab.current = null;
+    else if (!resultsStale && activeQuery.data) lastSearchTab.current = resultsTab;
+  }, [hasTerm, resultsTab, resultsStale, activeQuery.data]);
+  const gridLoading = activeQuery.isLoading || (resultsStale && (!hasTerm || lastSearchTab.current !== resultsTab));
+
+  // An unfiltered search keeps Sort & filter beside People in the shared
+  // count row. Pin the separate chip row only when there are filters to clear.
+  const showFilterRow = activeFilterCount > 0;
   const bodyTop = showFilterRow ? BODY_TOP_UNDER_FILTERS : BODY_TOP;
 
   /**
@@ -1079,20 +938,25 @@ export function SearchScreen({ navigation, route }: Props) {
    * results for “inception”" — which keeps the screen honest while the user
    * types something else.
    */
-  // Title search and cast search finish independently. An actor-only match
-  // uses the full people count, even when only the first 12 faces are shown.
-  const checkActors = hasTerm && !!actorCredits && resultTotal === 0;
-  const actorTotal = checkActors ? actorsQuery.data?.total : undefined;
-  const waitingForActors = checkActors && actorsQuery.isLoading;
+  // A matching author/actor is still a result when no title matched.
+  const checkPeople = hasTerm && resultTotal === 0 && !booksLocked;
+  const peopleTotal = checkPeople ? peopleQuery.data?.total : undefined;
+  const waitingForPeople = checkPeople && peopleQuery.isLoading;
   const { countLabel, scopeCount } = useMemo(() => {
-    if (!hasTerm || resultTotal === undefined || resultsStale || waitingForActors) {
+    if (!hasTerm || resultTotal === undefined || resultsStale || waitingForPeople) {
       return { countLabel: null, scopeCount: null };
     }
-    if (actorTotal) {
-      const template = actorTotal === 1 ? t.search.countPeopleForTermOne : t.search.countPeopleForTerm;
+    if (peopleTotal) {
+      const authors = resultsTab === "books";
+      const template = authors
+        ? peopleTotal === 1 ? t.search.countAuthorsForTermOne : t.search.countAuthorsForTerm
+        : peopleTotal === 1 ? t.search.countPeopleForTermOne : t.search.countPeopleForTerm;
+      const count = authors
+        ? peopleTotal === 1 ? t.search.countAuthorsOne : t.search.countAuthors
+        : peopleTotal === 1 ? t.search.countPeopleOne : t.search.countPeople;
       return {
-        countLabel: template.replace("{n}", String(actorTotal)).replace("{term}", committedTerm),
-        scopeCount: actorTotal === 1 ? t.search.countPeopleOne : t.search.countPeople.replace("{n}", String(actorTotal)),
+        countLabel: template.replace("{n}", String(peopleTotal)).replace("{term}", committedTerm),
+        scopeCount: count.replace("{n}", String(peopleTotal)),
       };
     }
     const template = resultTotal === 1 ? t.search.resultsForTermCountOne : t.search.resultsForTermCount;
@@ -1100,7 +964,7 @@ export function SearchScreen({ navigation, route }: Props) {
       countLabel: template.replace("{n}", String(resultTotal)).replace("{term}", committedTerm),
       scopeCount: resultTotal === 1 ? t.search.resultsCountOne : t.search.resultsCount.replace("{n}", String(resultTotal)),
     };
-  }, [hasTerm, resultTotal, resultsStale, waitingForActors, actorTotal, committedTerm, t]);
+  }, [hasTerm, resultTotal, resultsStale, waitingForPeople, peopleTotal, resultsTab, committedTerm, t]);
 
   /**
    * The count row's Sort & filter pill — on Movies and Series, and only while the
@@ -1171,20 +1035,51 @@ export function SearchScreen({ navigation, route }: Props) {
     [locked, hasTerm, t, committedTerm, searchEverything],
   );
 
-  /** Shared by the discovery view and the title results. */
-  const peopleRail = useMemo(
-    () =>
-      actors?.length ? (
-        <PeopleRail
-          actors={actors}
-          onPress={goToActorDetails}
-          onSeeAll={hasTerm ? undefined : openPeople}
-          title={t.search.browseActors}
-          icon={null}
-          avatarSize={84}
+  const people = peopleQuery.data?.items;
+  const peopleTitle = resultsTab === "books" ? t.search.authors : t.search.browseActors;
+  const seeAllPeople = resultsTab === "books" ? openAuthors : openPeople;
+  const peopleRail = useMemo(() => {
+    if (booksLocked || showAllTab) return null;
+    if (peopleQuery.isLoading && !hasTerm) {
+      return <PeopleRailSkeleton title={peopleTitle} onSeeAll={seeAllPeople} avatarSize={84} />;
+    }
+    return people?.length ? (
+      <PeopleRail<RailPerson>
+        actors={people}
+        onPress={openPerson}
+        onSeeAll={hasTerm ? undefined : seeAllPeople}
+        title={peopleTitle}
+        icon={null}
+        avatarSize={84}
+      />
+    ) : null;
+  }, [booksLocked, showAllTab, peopleQuery.isLoading, hasTerm, people, openPerson, seeAllPeople, peopleTitle]);
+
+  const recentsBlock = useMemo(
+    () => recentSearches.length > 0 ? (
+      <RecentSearches terms={recentSearches} onReplay={replayRecent} onClear={clearRecentSearches} />
+    ) : null,
+    [recentSearches, replayRecent, clearRecentSearches],
+  );
+  const catalogueTitle = resultsTab === "series" ? t.hubs.series.allSeries
+    : resultsTab === "books" ? t.books.allBooks : t.hub.allMovies;
+  const openCatalogue = resultsTab === "series" ? showAllSeries : resultsTab === "books" ? showAllBooks : showAllMovies;
+  const catalogueHeader = useMemo(
+    () => (
+      <View style={[styles.idleContent, { paddingTop: BODY_TOP }]}>
+        {recentsBlock}
+        {peopleRail}
+        <BrowseEntry kind={resultsTab} onPress={openCategories} />
+        <SectionHeader
+          titleLines={2}
+          title={category.label ?? catalogueTitle}
+          onSeeAll={category.filtered ? category.reset : openCatalogue}
+          seeAllLabel={category.filtered ? t.common.reset : t.common.seeAll}
+          seeAllTone="text"
         />
-      ) : null,
-    [actors, goToActorDetails, hasTerm, openPeople, t.search.browseActors],
+      </View>
+    ),
+    [recentsBlock, peopleRail, resultsTab, openCategories, category, catalogueTitle, openCatalogue, t],
   );
 
   /**
@@ -1214,7 +1109,7 @@ export function SearchScreen({ navigation, route }: Props) {
       <>
         <NextPageFooter
           grid={grid}
-          kind={resultsTab === "books" ? "book" : "poster"}
+          kind="poster"
           loading={isFetchingNextPage}
           failed={!isFetchingNextPage && nextPageFailed}
           onRetry={retryNextPage}
@@ -1222,7 +1117,7 @@ export function SearchScreen({ navigation, route }: Props) {
         {everythingLink}
       </>
     ),
-    [grid, resultsTab, isFetchingNextPage, nextPageFailed, retryNextPage, everythingLink],
+    [grid, isFetchingNextPage, nextPageFailed, retryNextPage, everythingLink],
   );
 
   const hintVisible = isTooShort || isPendingSearch;
@@ -1234,141 +1129,38 @@ export function SearchScreen({ navigation, route }: Props) {
    */
   const scopeLabel = t.search.inScope.replace("{kind}", scopeName);
 
-  /** The body's padding everywhere a plain scroll stands in for the grid: under the bar, clear of the dock. */
-  const scrollBottom = useMemo(
-    () => ({ paddingTop: glass.barHeight, paddingBottom: dockClearance }),
-    [glass.barHeight, dockClearance],
-  );
-  const noTitleResults = waitingForActors ? (
-    <ResultsSkeleton grid={grid} kind="poster" pills={showFilterRow ? 1 : 2} topPadding={glass.barHeight + bodyTop} />
-  ) : peopleRail ? (
-    <>
-      <ScrollView
-        ref={headerOnlyScrollRef}
-        scrollEventThrottle={16}
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={scrollBottom}
-        keyboardDismissMode="on-drag"
-        keyboardShouldPersistTaps="handled"
-      >
-        {listHeader}
-        {everythingLink}
-      </ScrollView>
-      <GlassScrollFeed scrollRef={headerOnlyScrollRef} scrollY={glass.scrollY} />
-    </>
-  ) : (
-    <View style={underBar}>
-      <EmptyState {...emptyResultProps} icon="search-outline" fill={!everythingLink} />
-      {everythingLink}
-    </View>
-  );
-  /** Before a search: 24pt under the bar's pills, clear of the dock. */
-  const idleScrollContent = useMemo(
-    () => ({ paddingTop: glass.barHeight + BODY_TOP, paddingBottom: dockClearance }),
-    [glass.barHeight, dockClearance],
-  );
-
-  /* ---- before a search: the scope's own sections ---- */
-  const idleScope: "movies" | "series" | "books" = resultsTab;
-  const recentsBlock =
-    recentSearches.length > 0 ? (
-      <RecentSearches terms={recentSearches} onReplay={replayRecent} onClear={clearRecentSearches} />
-    ) : null;
-  const idleLoading =
-    idleScope === "movies"
-      ? railsQuery.isLoading
-      : idleScope === "series"
-        ? seriesRailQuery.isLoading
-        : isAuthenticated && bookShelfQuery.isLoading;
-  const idleFailed =
-    idleScope === "movies"
-      ? railsQuery.isError && !railsQuery.data
-      : idleScope === "series"
-        ? seriesRailQuery.isError && !seriesRailQuery.data
-        : isAuthenticated && bookShelfQuery.isError && !bookShelfQuery.data;
-  const idleTitlesRefreshing =
-    idleScope === "movies"
-      ? railsQuery.isRefetching || (!locked && trendingQuery.isRefetching)
-      : idleScope === "series"
-        ? seriesRailQuery.isRefetching
-        : bookShelfQuery.isRefetching;
-  const idleRefreshing = idleTitlesRefreshing || (!!actorCredits && actorsQuery.isRefetching);
-  /**
-   * Retry and pull-to-refresh before a search: the scope's own requests.
-   * The guards are load-bearing, not caution: refetch() ignores `enabled`,
-   * so an unconditional call would fire requests for a scope that is not on
-   * screen — and a guest's /books request, the one the gate exists to avoid.
-   */
-  const refetchIdle = useCallback(() => {
-    if (actorCredits) void actorsQuery.refetch();
-    if (idleScope === "movies") {
-      void railsQuery.refetch();
-      if (!locked) void trendingQuery.refetch();
-    } else if (idleScope === "series") {
-      void seriesRailQuery.refetch();
-    } else if (isAuthenticated) {
-      void bookShelfQuery.refetch();
-    }
-  }, [
-    actorCredits,
-    actorsQuery.refetch,
-    idleScope,
-    isAuthenticated,
-    locked,
-    railsQuery.refetch,
-    trendingQuery.refetch,
-    seriesRailQuery.refetch,
-    bookShelfQuery.refetch,
-  ]);
-
-  const idleBody = (
+  // Only the All tab has the ranked trending list and a three-movie preview.
+  const refetchAll = useCallback(() => {
+    void railsQuery.refetch();
+    void trendingQuery.refetch();
+  }, [railsQuery.refetch, trendingQuery.refetch]);
+  const allTab = showAllTab ? (
     <>
       <ScrollView
         ref={idleScrollRef}
         scrollEventThrottle={16}
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={[styles.idleContent, idleScrollContent]}
-        // The field lives above these sections: a drag puts its keyboard away,
-        // and a tap on a card still lands while it is up.
+        contentContainerStyle={[styles.idleContent, { paddingTop: glass.barHeight + BODY_TOP, paddingBottom: dockClearance }]}
         keyboardDismissMode="on-drag"
         keyboardShouldPersistTaps="handled"
         refreshControl={
-          idleScope === "books" && !isAuthenticated ? undefined : (
-            <RefreshControl
-              refreshing={idleRefreshing && !idleLoading}
-              onRefresh={refetchIdle}
-              tintColor={theme.colors.primary}
-              colors={[theme.colors.primary]}
-              progressBackgroundColor={theme.colors.surface}
-              progressViewOffset={glass.barHeight}
-            />
-          )
+          <RefreshControl
+            refreshing={railsQuery.isRefetching || trendingQuery.isRefetching}
+            onRefresh={refetchAll}
+            tintColor={theme.colors.primary}
+            colors={[theme.colors.primary]}
+            progressBackgroundColor={theme.colors.surface}
+            progressViewOffset={glass.barHeight}
+          />
         }
       >
         {recentsBlock}
-        {peopleRail}
-
-        {idleScope === "books" && !isAuthenticated ? (
-          /* Before any query state is read: with the shelf gated off, a guest's
-             query never leaves `pending`. Say what is actually true instead —
-             the shelf needs an account. */
-          <EmptyState
-            title={t.search.booksSignedOutSearchTitle}
-            message={t.search.booksSignedOutSearchBody}
-            icon="lock-closed-outline"
-            fill={false}
-          />
-        ) : idleFailed ? (
-          <IdleError onRetry={refetchIdle} />
-        ) : idleScope === "movies" ? (
-          /* One tree while loading AND loaded (MediaSearch.dc.html): only the
-             two lists swap skeleton → content, each with the board's entrance
-             fade, while Browse categories — which needs no data — is there and
-             tappable from the first frame. A LOCKED search (its board's
-             "cleared" state) has neither: recents, then Popular movies. */
+        {railsQuery.isError && !railsQuery.data ? (
+          <IdleError onRetry={refetchAll} />
+        ) : (
           <View style={styles.idleSections}>
             {/* Most watched — tapping a row opens the title. */}
-            {locked ? null : trendingQuery.isLoading ? (
+            {trendingQuery.isLoading ? (
               <TrendingSkeleton />
             ) : trendingMovies.length > 0 ? (
               <FadeInView duration={280}>
@@ -1376,10 +1168,10 @@ export function SearchScreen({ navigation, route }: Props) {
               </FadeInView>
             ) : null}
 
-            {locked ? null : <BrowseEntry onPress={openBrowse} />}
+            <BrowseEntry onPress={openBrowse} />
 
             {railsQuery.isLoading ? (
-              <IdleSkeleton grid={grid} title={t.search.popularMovies} kind="poster" />
+              <IdleSkeleton grid={grid} title={t.search.popularMovies} />
             ) : popularMovies.length > 0 ? (
               <FadeInView duration={280}>
                 <SectionHeader
@@ -1404,180 +1196,57 @@ export function SearchScreen({ navigation, route }: Props) {
               </FadeInView>
             ) : null}
           </View>
-        ) : idleLoading ? (
-          <IdleSkeleton
-            grid={grid}
-            title={idleScope === "series" ? t.hubs.series.newSeries : t.search.newBooksRow}
-            kind={idleScope === "books" ? "book" : "poster"}
-          />
-        ) : (
-          /* The board's entrance fade, once per scope visit. */
-          <FadeInView key={idleScope} duration={280} style={styles.idleSections}>
-            {idleScope === "series" ? (
-              newSeries.length > 0 ? (
-                <View>
-                  <SectionHeader
-                    titleLines={2}
-                    title={t.hubs.series.newSeries}
-                    subtitle={t.search.sortRecentlyAdded}
-                    onSeeAll={showAllSeries}
-                    seeAllLabel={t.common.seeAll}
-                    seeAllTone="text"
-                  />
-                  <PosterRow grid={grid}>
-                    {newSeries.map((item) => (
-                      <SeriesPosterCell key={item.id} series={item} width={grid.cellWidth} onPress={goToSeriesDetails} />
-                    ))}
-                  </PosterRow>
-                </View>
-              ) : (
-                <ThemedText variant="body" color={theme.colors.textMuted} style={styles.idleNote}>
-                  {t.hubs.series.noSeriesYet}
-                </ThemedText>
-              )
-            ) : shelfBooks.length > 0 ? (
-              <View>
-                <SectionHeader
-                  titleLines={2}
-                  title={t.search.newBooksRow}
-                  subtitle={t.library.newestFirst}
-                  onSeeAll={showAllBooks}
-                  seeAllLabel={t.common.seeAll}
-                  seeAllTone="text"
-                />
-                <PosterRow grid={grid}>
-                  {shelfBooks.map((book) => (
-                    <ShelfBookCard key={book.id} book={book} width={grid.cellWidth} onOpen={goToBookDetails} />
-                  ))}
-                </PosterRow>
-              </View>
-            ) : (
-              <ThemedText variant="body" color={theme.colors.textMuted} style={styles.idleNote}>
-                {t.hubs.books.noBooksYet}
-              </ThemedText>
-            )}
-          </FadeInView>
         )}
       </ScrollView>
       <GlassScrollFeed scrollRef={idleScrollRef} scrollY={glass.scrollY} />
     </>
-  );
+  ) : null;
+
+  const emptyCatalogue = resultsTab === "series" ? t.hubs.series.noSeriesYet
+    : resultsTab === "books" ? t.hubs.books.noBooksYet : t.hub.noMoviesYet;
+  const gridEmpty = useMemo(() => {
+    if (hasTerm) {
+      // A matching person can be opened directly even if no title matched.
+      if (peopleRail) return null;
+      return <EmptyState {...emptyResultProps} icon="search-outline" fill={false} />;
+    }
+    if (gridLoading) return <ResultsSkeleton grid={grid} />;
+    if (tabQueryError) return <IdleError onRetry={refreshGrid} />;
+    return (
+      <ThemedText variant="body" color={theme.colors.textMuted} style={styles.idleNote}>
+        {category.filtered ? t.search.noResultsFiltersBody : emptyCatalogue}
+      </ThemedText>
+    );
+  }, [hasTerm, peopleRail, emptyResultProps, gridLoading, grid, refreshGrid, tabQueryError, category.filtered, t, emptyCatalogue]);
+  const gridProps = {
+    listRef: gridRef,
+    columns: grid.columns,
+    keyExtractor,
+    header: hasTerm ? listHeader : catalogueHeader,
+    empty: gridEmpty,
+    footer: listFooter,
+    rowStyle: gridRowStyle,
+    separator: GridRowGap,
+    contentStyle: gridContentStyle,
+    onEndReached,
+    refreshControl,
+    batch: renderBatch,
+  };
 
   return (
     <View ref={containerRef} style={styles.container}>
       <GlassTarget targetRef={glass.blurTarget}>
-        {!hasTerm ? (
-          idleBody
-        ) : resultsTab === "books" ? (
-          /* First, before any query state is read: with the grid gated off, a
-             guest's query never leaves `pending`, and the branches below would
-             read that as "no results". Say what is actually true instead — the
-             shelf needs an account. */
-          !isAuthenticated ? (
-            <View style={underBar}>
-              <EmptyState
-                title={t.search.booksSignedOutSearchTitle}
-                message={t.search.booksSignedOutSearchBody}
-                icon="lock-closed-outline"
-              />
-            </View>
-          ) : booksQuery.isLoading ? (
-            <ResultsSkeleton grid={grid} kind="book" pills={1} topPadding={glass.barHeight + bodyTop} />
-          ) : booksFailed ? (
-            <View style={underBar}>
-              <EmptyState
-                title={t.search.errorTitle}
-                message={t.common.somethingWentWrong}
-                icon="cloud-offline-outline"
-                tone={theme.colors.danger}
-                actionLabel={t.common.retry}
-                onAction={() => booksQuery.refetch()}
-              />
-            </View>
-          ) : books.length === 0 ? (
-            /* The header rides above the empty state rather than being replaced
-               by it: on this tab it carries the ONLY door to the authors list,
-               and a term that matches no book is exactly when you might want to
-               go looking by author instead. */
-            <>
-              <ScrollView
-                ref={headerOnlyScrollRef}
-                scrollEventThrottle={16}
-                showsVerticalScrollIndicator={false}
-                contentContainerStyle={scrollBottom}
-                keyboardDismissMode="on-drag"
-                keyboardShouldPersistTaps="handled"
-              >
-                {listHeader}
-                <EmptyState title={emptyResultProps.title} message={emptyResultProps.message} icon="search-outline" />
-                {everythingLink}
-              </ScrollView>
-              <GlassScrollFeed scrollRef={headerOnlyScrollRef} scrollY={glass.scrollY} />
-            </>
-          ) : (
-            <ResultsRegion termKey={`books:${committedTerm}`} stale={resultsStale}>
-              {/* No `clip` here: a book card casts a real drop shadow that falls
-                  OUTSIDE its own bounds, and Android's subview clipping shears it
-                  off near the recycling boundary mid-fling. */}
-              <ResultsGrid
-                id="books"
-                listRef={gridRef}
-                data={books}
-                columns={grid.columns}
-                keyExtractor={bookKeyExtractor}
-                header={listHeader}
-                footer={listFooter}
-                rowStyle={gridRowStyle}
-                separator={GridRowGap}
-                contentStyle={gridContentStyle}
-                renderItem={renderBookItem}
-                onEndReached={booksEndReached}
-                batch={renderBatch}
-              />
-              <GlassScrollFeed scrollRef={gridRef} scrollY={glass.scrollY} />
-            </ResultsRegion>
-          )
-        ) : resultsTab === "movies" ? (
-          moviesQuery.isLoading ? (
-            <ResultsSkeleton grid={grid} kind="poster" pills={showFilterRow ? 1 : 2} topPadding={glass.barHeight + bodyTop} />
-          ) : moviesFailed ? (
-            <View style={underBar}>
-              <EmptyState
-                title={t.search.errorTitle}
-                message={t.common.somethingWentWrong}
-                icon="cloud-offline-outline"
-                tone={theme.colors.danger}
-                actionLabel={t.common.retry}
-                onAction={() => moviesQuery.refetch()}
-              />
-            </View>
-          ) : movies.length === 0 ? (
-            noTitleResults
-          ) : (
-            <ResultsRegion termKey={`movies:${committedTerm}`} stale={resultsStale}>
-              <ResultsGrid
-                id="movies"
-                listRef={gridRef}
-                data={movies}
-                columns={grid.columns}
-                keyExtractor={keyExtractor}
-                header={listHeader}
-                footer={listFooter}
-                rowStyle={gridRowStyle}
-                separator={GridRowGap}
-                contentStyle={gridContentStyle}
-                renderItem={renderMovieItem}
-                onEndReached={moviesEndReached}
-                refreshControl={moviesRefreshControl}
-                batch={renderBatch}
-                clip
-              />
-              <GlassScrollFeed scrollRef={gridRef} scrollY={glass.scrollY} />
-            </ResultsRegion>
-          )
-        ) : seriesQuery.isLoading ? (
-          <ResultsSkeleton grid={grid} kind="poster" pills={showFilterRow ? 1 : 2} topPadding={glass.barHeight + bodyTop} />
-        ) : seriesFailed ? (
+        {showAllTab ? allTab : booksLocked ? (
+          <View style={underBar}>
+            <EmptyState
+              title={t.search.booksSignedOutSearchTitle}
+              message={t.search.booksSignedOutSearchBody}
+              icon="lock-closed-outline"
+            />
+          </View>
+        ) : hasTerm && (gridLoading || waitingForPeople) ? (
+          <ResultsSkeleton grid={grid} pills={filterControl ? 2 : 1} topPadding={glass.barHeight + bodyTop} />
+        ) : hasTerm && tabQueryError ? (
           <View style={underBar}>
             <EmptyState
               title={t.search.errorTitle}
@@ -1585,30 +1254,18 @@ export function SearchScreen({ navigation, route }: Props) {
               icon="cloud-offline-outline"
               tone={theme.colors.danger}
               actionLabel={t.common.retry}
-              onAction={() => seriesQuery.refetch()}
+              onAction={refreshGrid}
             />
           </View>
-        ) : series.length === 0 ? (
-          noTitleResults
         ) : (
-          <ResultsRegion termKey={`series:${committedTerm}`} stale={resultsStale}>
-            <ResultsGrid
-              id="series"
-              listRef={gridRef}
-              data={series}
-              columns={grid.columns}
-              keyExtractor={keyExtractor}
-              header={listHeader}
-              footer={listFooter}
-              rowStyle={gridRowStyle}
-              separator={GridRowGap}
-              contentStyle={gridContentStyle}
-              renderItem={renderSeriesItem}
-              onEndReached={seriesEndReached}
-              refreshControl={seriesRefreshControl}
-              batch={renderBatch}
-              clip
-            />
+          <ResultsRegion termKey={listKey} stale={hasTerm && resultsStale}>
+            {resultsTab === "books" ? (
+              <ResultsGrid {...gridProps} id="books" data={gridLoading ? [] : books} renderItem={renderBookItem} />
+            ) : resultsTab === "series" ? (
+              <ResultsGrid {...gridProps} id="series" data={gridLoading ? [] : series} renderItem={renderSeriesItem} clip />
+            ) : (
+              <ResultsGrid {...gridProps} id="movies" data={gridLoading ? [] : movies} renderItem={renderMovieItem} clip />
+            )}
             <GlassScrollFeed scrollRef={gridRef} scrollY={glass.scrollY} />
           </ResultsRegion>
         )}
@@ -1760,15 +1417,29 @@ export function SearchScreen({ navigation, route }: Props) {
         onSeeAll={commitSearch}
       />
 
+      {categoriesOpen && browsing && !booksLocked ? (
+        <CategoriesOverlay
+          visible
+          onClose={closeCategories}
+          initialKind={resultsTab}
+          selected={category.selected}
+          onPick={category.onPick}
+          signedIn={isAuthenticated}
+          onSignIn={signIn}
+        />
+      ) : null}
+
       {/* The Media page's Sort & filter sheet, over the same shared filters;
           its count includes the committed term. */}
-      <SortFilterSheet
-        visible={sheetOpen}
-        onClose={closeSheet}
-        kind={resultsTab === "series" ? "series" : "movies"}
-        term={committedTerm}
-        onOpenAllFilters={openAllFilters}
-      />
+      {resultsTab !== "books" && (hasTerm || showFilterRow || sheetOpen) ? (
+        <SortFilterSheet
+          visible={sheetOpen}
+          onClose={closeSheet}
+          kind={resultsTab}
+          term={committedTerm}
+          onOpenAllFilters={openAllFilters}
+        />
+      ) : null}
     </View>
   );
 }
@@ -1821,7 +1492,7 @@ const styles = StyleSheet.create({
   gridRow: { paddingHorizontal: theme.layout.screenPadding },
   gridRowGap: { height: 20 },
   posterRow: { flexDirection: "row", flexWrap: "wrap", paddingHorizontal: theme.layout.screenPadding },
-  /** Before a search: 32pt between sections (the 24pt under the pills is `idleScrollContent`). */
+  /** The same spacing between discovery sections across all catalogues. */
   idleContent: { gap: theme.spacing.xl },
   idleSections: { gap: theme.spacing.xl },
   idleNote: { paddingHorizontal: theme.layout.screenPadding },

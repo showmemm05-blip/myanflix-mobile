@@ -7,14 +7,12 @@ import { ThemedText } from "@/components/ui/ThemedText";
 import { useLanguage } from "@/localization/LanguageProvider";
 import { theme } from "@/theme";
 
-/**
- * The search screen's door to the Browse page (All / Movies, before a
- * search) — the owner's 2026-10-02 decision that Browse (and through it every
- * category) must be reachable; MediaSearch.dc.html draws it as one quiet
- * full-width row: a crimson-tinted glyph tile, the label, a chevron.
- */
-export function BrowseEntry({ onPress }: { onPress: () => void }) {
+/** All opens Browse. Each media section opens its own category picker. */
+export function BrowseEntry({ onPress, kind = "movies" }: { onPress: () => void; kind?: "movies" | "series" | "books" }) {
   const { t } = useLanguage();
+  const subtitle = kind === "books"
+    ? t.search.browseBookCategoriesBody
+    : kind === "series" ? t.search.browseSeriesCategoriesBody : t.search.browseCategoriesBody;
   return (
     <PressableScale onPress={onPress} dimOnPress accessibilityLabel={t.search.browseCategories} style={styles.row}>
       <View style={styles.tile}>
@@ -23,7 +21,7 @@ export function BrowseEntry({ onPress }: { onPress: () => void }) {
       <View style={styles.text}>
         <ThemedText weight="extrabold">{t.search.browseCategories}</ThemedText>
         <ThemedText variant="caption" weight="regular" color={theme.colors.textFaint}>
-          {t.search.browseCategoriesBody}
+          {subtitle}
         </ThemedText>
       </View>
       <Ionicons name="chevron-forward" size={18} color={theme.colors.textFaint} />

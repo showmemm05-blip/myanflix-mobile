@@ -7,10 +7,11 @@ import { categoriesService } from "@/services/categories.service";
  * people bounce in and out of. Its key cannot collide with useCategory's
  * (length 1 vs ["category", id]).
  */
-export function useCategories() {
+export function useCategories({ enabled = true }: { enabled?: boolean } = {}) {
   return useQuery({
     queryKey: ["categories"],
     queryFn: () => categoriesService.getCategories(),
+    enabled,
     staleTime: 5 * 60_000,
   });
 }

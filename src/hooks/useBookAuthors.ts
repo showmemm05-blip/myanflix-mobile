@@ -2,6 +2,17 @@ import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-qu
 import { bookAuthorsService } from "@/services/bookAuthors.service";
 import { LIST_PAGE_SIZE, nextPageParam } from "@/hooks/pagination";
 
+/** Match the actor row's size and cache window. Author search requires a session. */
+export function useAuthorRail(term: string, enabled: boolean) {
+  const search = term.trim() || undefined;
+  return useQuery({
+    queryKey: ["book-authors", "rail", search],
+    queryFn: ({ signal }) => bookAuthorsService.searchAuthors({ search, limit: 12 }, { signal }),
+    enabled,
+    staleTime: 60_000,
+  });
+}
+
 /**
  * THE infinite book-authors key — spelled here and nowhere else (see
  * actorsInfiniteKey). The term is part of it, so a slow "chan" response can

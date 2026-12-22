@@ -7,6 +7,7 @@ import { Image } from "expo-image";
 // the same everywhere.
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { CrownGlyph } from "@/components/common/CrownGlyph";
+import { BookCover } from "@/components/books/BookCover";
 import { PressableScale } from "@/components/ui/PressableScale";
 import { ThemedText } from "@/components/ui/ThemedText";
 import { Skeleton } from "@/components/common/Skeleton";
@@ -20,6 +21,7 @@ import type { AccessType, Movie } from "@/types/movie";
 import { AGE_RATING_LABELS } from "@/utils/ageRating";
 import { formatDuration } from "@/utils/format";
 import type { SeriesListItem } from "@/types/series";
+import type { Book } from "@/types/book";
 
 /** 2:3 — the poster's height is always 1.5× the cell width. */
 const POSTER_RATIO = 1.5;
@@ -177,6 +179,33 @@ function CellTitle({ children }: { children: ReactNode }) {
     </ThemedText>
   );
 }
+
+/** Search keeps the hardcover artwork and aligns its title with the other poster cells. */
+export const BookPosterCell = memo(function BookPosterCell({
+  book,
+  width,
+  onPress,
+}: {
+  book: Book;
+  width: number;
+  onPress: (book: Book) => void;
+}) {
+  const details = [book.author, book.categories[0]?.name].filter(Boolean).join(" · ");
+  return (
+    <PressableScale
+      onPress={() => onPress(book)}
+      accessibilityLabel={[book.title, details].filter(Boolean).join(", ")}
+      style={{ width }}
+      dimOnPress
+    >
+      <BookCover title={book.title} coverUrl={book.coverUrl} style={{ aspectRatio: 1 / POSTER_RATIO }} />
+      <CellTitle>{book.title}</CellTitle>
+      <View style={styles.seriesMeta}>
+        <ThemedText variant="cardMeta" numberOfLines={2}>{details}</ThemedText>
+      </View>
+    </PressableScale>
+  );
+});
 
 interface MovieCellProps {
   movie: Movie;

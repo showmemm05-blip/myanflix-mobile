@@ -4,6 +4,7 @@ import { PressableScale } from "@/components/ui/PressableScale";
 import { SectionHeader } from "@/components/ui/SectionHeader";
 import { ThemedText } from "@/components/ui/ThemedText";
 import { ActorAvatar } from "@/components/common/ActorAvatar";
+import { Skeleton } from "@/components/common/Skeleton";
 import { useLanguage } from "@/localization/LanguageProvider";
 import { theme } from "@/theme";
 
@@ -42,9 +43,29 @@ interface Props<T extends RailPerson> {
   avatarSize?: number;
 }
 
-/**
- * A horizontal row of actor photos and names. Tapping a face opens the actor page.
- */
+/** Keep the same heading and portrait sizes while the first page loads. */
+export function PeopleRailSkeleton({ title, onSeeAll, avatarSize }: {
+  title: string;
+  onSeeAll: () => void;
+  avatarSize: number;
+}) {
+  const { t } = useLanguage();
+  return (
+    <View style={styles.section}>
+      <SectionHeader title={title} onSeeAll={onSeeAll} seeAllLabel={t.common.seeAll} seeAllTone="text" />
+      <View style={[styles.row, styles.rowInset, styles.placeholder]} accessibilityRole="progressbar">
+        {[0, 1, 2, 3, 4].map((index) => (
+          <View key={index} style={[styles.cell, { width: avatarSize + 16 }]}>
+            <Skeleton width={avatarSize} height={avatarSize} radius="pill" />
+            <Skeleton width="70%" height={14} radius="xs" />
+          </View>
+        ))}
+      </View>
+    </View>
+  );
+}
+
+/** Tapping a portrait opens the actor or author page. */
 export function PeopleRail<T extends RailPerson>({
   actors,
   onPress,
@@ -98,6 +119,7 @@ export function PeopleRail<T extends RailPerson>({
 const styles = StyleSheet.create({
   section: { gap: theme.spacing.xs },
   row: { gap: theme.spacing.sm },
+  placeholder: { flexDirection: "row", overflow: "hidden" },
   rowInset: { paddingHorizontal: theme.layout.screenPadding },
   cell: { alignItems: "center", gap: theme.spacing.xs },
   name: { textAlign: "center" },

@@ -32,6 +32,8 @@ interface ResultsGridProps<T> {
   renderItem: ListRenderItem<T>;
   header: ReactElement | null;
   footer: ReactElement | null;
+  /** Keep categories and people usable even while the catalogue is empty or loading. */
+  empty?: ReactElement | null;
   rowStyle: StyleProp<ViewStyle>;
   /** initialNumToRender / maxToRenderPerBatch — roughly three rows. */
   batch: number;
@@ -83,6 +85,7 @@ export function ResultsGrid<T>({
   renderItem,
   header,
   footer,
+  empty,
   rowStyle,
   batch,
   onEndReached,
@@ -100,6 +103,7 @@ export function ResultsGrid<T>({
       numColumns={columns}
       keyExtractor={keyExtractor}
       ListHeaderComponent={header ?? undefined}
+      ListEmptyComponent={empty ?? undefined}
       ListFooterComponent={footer ?? undefined}
       contentContainerStyle={[styles.gridContent, contentStyle]}
       columnWrapperStyle={rowStyle}

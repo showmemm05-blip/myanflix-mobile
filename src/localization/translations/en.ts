@@ -984,6 +984,8 @@ export const en = {
     /** The search screen's door to the Browse page. */
     browseCategories: "Browse categories",
     browseCategoriesBody: "Find movies by category",
+    browseSeriesCategoriesBody: "Find series by category",
+    browseBookCategoriesBody: "Find books by category",
     /** Spoken rank on a trending row: "Number 1, …". */
     rankA11y: "Number {n}",
     /** Spoken part of a poster's label when it carries a rating. */
