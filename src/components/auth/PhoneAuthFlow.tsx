@@ -140,8 +140,20 @@ export function PhoneAuthFlow({ onForgotPassword, initialPhone }: PhoneAuthFlowP
     }, 1000);
   };
 
+  /**
+   * The proof of the password step expired (10 minutes) or the password
+   * changed meanwhile: back to the password step, with the reason.
+   */
+  const askForPasswordAgain = () => {
+    setStep("password");
+    setPassword("");
+    setStepToken(null);
+    setError(t.auth.password.stepExpired, "password");
+  };
+
   const sendCode = async () => {
-    await requestOtp(phone);
+    // An existing account gets a code only with the password step's proof.
+    await requestOtp(phone, undefined, isNewAccount ? undefined : (stepToken ?? undefined));
     setStep("otp");
     setCode("");
     startCooldown();
@@ -226,6 +238,10 @@ export function PhoneAuthFlow({ onForgotPassword, initialPhone }: PhoneAuthFlowP
     try {
       await sendCode();
     } catch (err) {
+      if (!isNewAccount && isStepTokenRefused(err)) {
+        askForPasswordAgain();
+        return;
+      }
       setError(describeSendCodeError(err, t, t.auth.otp.genericError));
     } finally {
       setIsSubmitting(false);
@@ -251,6 +267,10 @@ export function PhoneAuthFlow({ onForgotPassword, initialPhone }: PhoneAuthFlowP
     try {
       await sendCode();
     } catch (err) {
+      if (!isNewAccount && isStepTokenRefused(err)) {
+        askForPasswordAgain();
+        return;
+      }
       setError(describeSendCodeError(err, t, t.auth.otp.genericError));
     } finally {
       setIsSubmitting(false);
@@ -284,15 +304,10 @@ export function PhoneAuthFlow({ onForgotPassword, initialPhone }: PhoneAuthFlowP
         return;
       }
       if (!isNewAccount && isStepTokenRefused(err)) {
-        // The proof of the password step expired (10 minutes) or the password
-        // changed meanwhile. The server refused BEFORE checking the code, so
-        // nothing was spent — back to the password step, with the reason. The
-        // typed code is kept: inside the cooldown the password step returns
-        // straight to it (see handleSubmitExistingPassword).
-        setStep("password");
-        setPassword("");
-        setStepToken(null);
-        setError(t.auth.password.stepExpired, "password");
+        // The server refused BEFORE checking the code, so nothing was spent.
+        // The typed code is kept: inside the cooldown the password step
+        // returns straight to it (see handleSubmitExistingPassword).
+        askForPasswordAgain();
         return;
       }
       setError(errorMessage(err, t.auth.otp.genericError), "code");

@@ -35,8 +35,8 @@ export function useAuth() {
    * failure. `purpose` "password_reset" for the forgot-password flow; sign-in
    * leaves it out.
    */
-  const requestOtp = useCallback(async (phone: string, purpose?: OtpPurpose) => {
-    await authService.requestOtp(phone, purpose);
+  const requestOtp = useCallback(async (phone: string, purpose?: OtpPurpose, stepToken?: string) => {
+    await authService.requestOtp(phone, purpose, stepToken);
   }, []);
 
   /**

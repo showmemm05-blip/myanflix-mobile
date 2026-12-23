@@ -26,13 +26,13 @@ export type OtpVerifyResponse = { user: AuthUser } & AuthTokens;
 
 /**
  * POST /auth/otp/request's body, mirrored from
- * backend/src/auth/dto/request-otp.dto.ts, which declares these two
+ * backend/src/auth/dto/request-otp.dto.ts, which declares these three
  * properties and nothing else.
  */
-type RequestOtpBody = { phone: string; purpose?: OtpPurpose };
+type RequestOtpBody = { phone: string; purpose?: OtpPurpose; stepToken?: string };
 
 /**
- * The guard that makes "exactly `{ phone, purpose? }`" a BUILD failure rather
+ * The guard that makes "exactly `{ phone, purpose?, stepToken? }`" a BUILD failure rather
  * than a comment two files are asked to respect.
  *
  * This project has no test runner (no jest/vitest, no `test` script, no spec
@@ -109,10 +109,10 @@ export const authApi = {
    * through it rather than straight into `post`, whose `data` is `unknown` and
    * would accept anything.
    */
-  requestOtp(phone: string, purpose?: OtpPurpose) {
+  requestOtp(phone: string, purpose?: OtpPurpose, stepToken?: string) {
     return apiClient.post<{ sent: boolean }>(
       "/auth/otp/request",
-      exactRequestOtpBody({ phone, purpose }),
+      exactRequestOtpBody({ phone, purpose, stepToken }),
       { skipAuth: true },
     );
   },

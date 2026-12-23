@@ -20,8 +20,8 @@ export const authService = {
     return stepToken;
   },
 
-  requestOtp(phone: string, purpose?: OtpPurpose) {
-    return authApi.requestOtp(phone, purpose);
+  requestOtp(phone: string, purpose?: OtpPurpose, stepToken?: string) {
+    return authApi.requestOtp(phone, purpose, stepToken);
   },
 
   async verifyOtp(phone: string, code: string, password?: string, stepToken?: string): Promise<AppUser> {
