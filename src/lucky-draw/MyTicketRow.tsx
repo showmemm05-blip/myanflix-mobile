@@ -1,155 +1,149 @@
 import { Pressable, StyleSheet, View } from "react-native";
-import Ionicons from "@expo/vector-icons/Ionicons";
-import { ThemedText } from "@/components/ui/ThemedText";
 import { ticketLabel, type Campaign } from "./api";
-import { ink, Label, Photo, s, TimeLeft, useCopy } from "./ui";
+import {
+  drawnLabel,
+  GoldFrame,
+  ink,
+  Label,
+  Overline,
+  Photo,
+  Ticket,
+  TimeLeft,
+  useCopy,
+} from "./ui";
 
 type Props = {
   campaign: Campaign;
-  first: boolean;
-  last: boolean;
   offset: number;
   open: () => void;
 };
 
-export function MyTicketRow({ campaign, first, last, offset, open }: Props) {
-  const tr = useCopy();
-  const owned = campaign.owned ?? [];
-  const result = campaign.status === "announced";
-  const winner = campaign.winningNumber;
-  const won = result && winner !== null && owned.includes(winner);
-  const count =
-    owned.length + tr(owned.length === 1 ? " ticket" : " tickets", " စောင်");
-
+export function isWinner(c: Campaign) {
   return (
-    <View
-      style={[
-        styles.surface,
-        first && styles.first,
-        last && styles.last,
-        result && styles.resultCard,
-      ]}
-    >
-      <View style={[styles.row, !last && !result && styles.divider]}>
-        <Pressable
-          accessible={false}
-          importantForAccessibility="no-hide-descendants"
-          onPress={open}
-        >
-          <Photo c={campaign} style={styles.photo} />
-        </Pressable>
-        <View style={styles.content}>
-          <Pressable
-            onPress={open}
-            accessibilityRole="button"
-            accessibilityHint={tr(
-              "Open draw details",
-              "မဲပွဲအသေးစိတ် ကြည့်ရန်",
-            )}
-            style={styles.summary}
-          >
-            <View style={styles.titleLine}>
-              <ThemedText weight="semibold" style={styles.name}>
-                {campaign.name}
-              </ThemedText>
-              {result && !won && (
-                <Ionicons name="chevron-forward" size={17} color={ink.muted} />
-              )}
-            </View>
-            {result ? (
-              won ? (
-                <>
-                  <View style={styles.meta}>
-                    <Ionicons name="checkmark" size={16} color={ink.gold} />
-                    <Label bold style={s.gold}>
-                      {tr("You won", "သင် ဆုရရှိပါပြီ")}
-                    </Label>
-                  </View>
-                  <Label style={[s.small, s.muted]}>
-                    {tr("Winning ticket", "ဆုရနံပါတ်")}　
-                    <Label bold>#{ticketLabel(winner, campaign.last)}</Label>
-                  </Label>
-                </>
-              ) : (
-                <Label style={[s.small, s.muted]}>
-                  {tr("Draw complete", "မဲပွဲ ပြီးဆုံးပြီ")}
-                </Label>
-              )
-            ) : (
-              <View style={styles.meta}>
-                <Label style={[s.small, s.muted]}>{count} ·</Label>
-                {campaign.status === "active" ? (
-                  <TimeLeft
-                    end={campaign.endsAt}
-                    offset={offset}
-                    style={s.muted}
-                  />
-                ) : (
-                  <Label style={[s.small, s.muted]}>
-                    {campaign.status === "ended"
-                      ? tr("Awaiting result", "ရလဒ်စောင့်နေသည်")
-                      : tr("Upcoming", "မကြာမီ စတင်မည်")}
-                  </Label>
-                )}
-              </View>
-            )}
-          </Pressable>
-          {owned.length > 0 && (
-            <View style={styles.numbers}>
-              {result && (
-                <Label style={[s.small, s.muted]}>
-                  {tr("Your tickets", "သင့်လက်မှတ်များ")}
-                </Label>
-              )}
-              {owned.map((n) => (
-                <ThemedText
-                  key={n}
-                  tabular
-                  weight="medium"
-                  style={styles.number}
-                >
-                  {ticketLabel(n, campaign.last)}
-                </ThemedText>
-              ))}
-            </View>
-          )}
-        </View>
-      </View>
-    </View>
+    c.status === "announced" &&
+    c.winningNumber !== null &&
+    (c.owned ?? []).includes(c.winningNumber)
   );
 }
+
+/** One draw in My Tickets or Past draws: a win, still open, or finished. */
+export function MyTicketRow({ campaign, offset, open }: Props) {
+  const tr = useCopy();
+  const owned = campaign.owned ?? [];
+  const winner = campaign.winningNumber;
+  const label = (n: number) => ticketLabel(n, campaign.last);
+  const yours = owned.length
+    ? tr("Your tickets", "သင့်လက်မှတ်များ") + " " + owned.map(label).join(", ")
+    : "";
+
+  if (isWinner(campaign) && winner !== null) {
+    return (
+      <GoldFrame style={styles.winner}>
+        <Overline gold>
+          {tr("Your winning ticket", "သင့် ဆုရ မဲလက်မှတ်")}
+        </Overline>
+        <Label weight="semibold" tabular style={styles.winningNumber}>
+          {label(winner)}
+        </Label>
+        <Label bold style={styles.winningName}>
+          {campaign.name}
+        </Label>
+        {!!campaign.drawnAt && (
+          <Label style={styles.meta}>{drawnLabel(campaign.drawnAt)}</Label>
+        )}
+        {owned.length > 1 && <Label style={styles.meta}>{yours}</Label>}
+        <Pressable
+          accessibilityRole="button"
+          onPress={open}
+          style={styles.record}
+        >
+          <Label weight="semibold" style={styles.recordText}>
+            {tr("View draw record", "မဲပွဲမှတ်တမ်း ကြည့်ရန်")}
+          </Label>
+        </Pressable>
+      </GoldFrame>
+    );
+  }
+
+  const result = campaign.status === "announced";
+  const status = result
+    ? winner === null
+      ? tr("Winner announced", "ဆုရှင် ကြေညာပြီး")
+      : tr("Winning number", "ဆုရနံပါတ်") +
+        " " +
+        label(winner) +
+        (owned.length ? " · " + tr("not won", "ဆုမရပါ") : "")
+    : campaign.status === "ended"
+      ? tr("Awaiting result", "ရလဒ်စောင့်နေသည်")
+      : campaign.status === "scheduled"
+        ? tr("Upcoming", "မကြာမီ စတင်မည်")
+        : "";
+  // One or two numbers sit beside the name; more wrap underneath it.
+  const beside = owned.length <= 2;
+  const tickets = owned.length > 0 && (
+    <View style={[styles.tickets, !beside && styles.ticketsBelow]}>
+      {owned.map((n) => (
+        <Ticket key={n} text={label(n)} faded={result} />
+      ))}
+    </View>
+  );
+
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={[campaign.name, status, yours]
+        .filter(Boolean)
+        .join(", ")}
+      accessibilityHint={tr("Open draw details", "မဲပွဲအသေးစိတ် ကြည့်ရန်")}
+      onPress={open}
+      style={({ pressed }) => [styles.row, pressed && { opacity: 0.75 }]}
+    >
+      <View style={styles.main}>
+        {!result && <Photo c={campaign} />}
+        <View style={styles.text}>
+          <Label weight="semibold" style={styles.name}>
+            {campaign.name}
+          </Label>
+          {status ? (
+            <Label style={styles.meta}>{status}</Label>
+          ) : (
+            <TimeLeft
+              end={campaign.endsAt}
+              offset={offset}
+              style={styles.meta}
+            />
+          )}
+        </View>
+        {beside && tickets}
+      </View>
+      {!beside && tickets}
+    </Pressable>
+  );
+}
+
 const styles = StyleSheet.create({
-  surface: { backgroundColor: ink.card, paddingHorizontal: 12 },
-  first: { borderTopLeftRadius: 14, borderTopRightRadius: 14 },
-  last: { borderBottomLeftRadius: 14, borderBottomRightRadius: 14 },
-  resultCard: { borderRadius: 14, marginBottom: 6 },
-  row: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    gap: 12,
-    paddingVertical: 12,
+  winner: { marginTop: 16 },
+  winningNumber: {
+    fontSize: 58,
+    lineHeight: 76,
+    letterSpacing: 5,
+    color: ink.gold,
   },
-  divider: {
-    borderBottomWidth: StyleSheet.hairlineWidth,
+  winningName: { fontSize: 17, textAlign: "center" },
+  meta: { fontSize: 12, color: ink.muted },
+  record: { minHeight: 44, justifyContent: "center", paddingHorizontal: 12 },
+  recordText: { fontSize: 13, color: ink.gold },
+  row: {
+    minHeight: 68,
+    justifyContent: "center",
+    paddingVertical: 10,
+    gap: 8,
+    borderBottomWidth: 1,
     borderBottomColor: ink.line,
   },
-  photo: { width: 56, height: 56, borderRadius: 9 },
-  content: { flex: 1, minWidth: 0, gap: 3 },
-  summary: { minHeight: 44, justifyContent: "center", gap: 2 },
-  titleLine: { flexDirection: "row", alignItems: "center", gap: 6 },
-  name: { flex: 1, fontSize: 16, color: ink.white },
-  meta: {
-    flexDirection: "row",
-    alignItems: "center",
-    flexWrap: "wrap",
-    columnGap: 5,
-  },
-  numbers: {
-    flexDirection: "row",
-    alignItems: "center",
-    flexWrap: "wrap",
-    columnGap: 12,
-    rowGap: 4,
-  },
-  number: { fontSize: 15, color: ink.white },
+  main: { flexDirection: "row", alignItems: "center", gap: 14 },
+  text: { flex: 1, minWidth: 0 },
+  name: { fontSize: 14 },
+  tickets: { flexDirection: "row", gap: 6 },
+  ticketsBelow: { flexWrap: "wrap" },
 });

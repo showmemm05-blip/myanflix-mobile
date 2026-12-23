@@ -22,7 +22,20 @@ import { useAuthStore } from "@/store/authStore";
 import { errorMessage } from "@/utils/errors";
 import { uuidV4 } from "@/utils/uuid";
 import { luckyApi, ticketLabel } from "./api";
-import { Action, Label, Layout, Photo, ink, s, useCopy } from "./ui";
+import {
+  Action,
+  drawnLabel,
+  GoldFrame,
+  ink,
+  Label,
+  Layout,
+  Overline,
+  Photo,
+  RemoveTicket,
+  s,
+  Ticket,
+  useCopy,
+} from "./ui";
 import { ReviewNumbers } from "./ReviewNumbers";
 import { TicketNumberBoard } from "./TicketNumberBoard";
 
@@ -50,6 +63,7 @@ export function LuckyNumbersScreen({ navigation, route }: Props) {
             : false,
   });
   const c = detail.data;
+  const offset = c ? Date.parse(c.serverTime) - detail.dataUpdatedAt : 0;
   const [picked, setPicked] = useState<number[]>([]);
   const [review, setReview] = useState(false);
   const [message, setMessage] = useState("");
@@ -115,10 +129,20 @@ export function LuckyNumbersScreen({ navigation, route }: Props) {
     !stale &&
     wallet !== undefined &&
     wallet.balance >= total;
+  const won =
+    !!c && c.winningNumber !== null && !!c.owned?.includes(c.winningNumber);
   return (
-    <Layout back={() => navigation.goBack()}>
+    <Layout
+      back={() => navigation.goBack()}
+      title={c?.name}
+      subtitle={
+        c?.status === "active"
+          ? tr("Choose your numbers", "မဲနံပါတ် ရွေးပါ")
+          : undefined
+      }
+    >
       {!c ? (
-        <View style={s.body}>
+        <View style={styles.state}>
           {detail.isError ? (
             <Action
               label={tr("Retry", "ပြန်ကြိုးစားရန်")}
@@ -134,41 +158,57 @@ export function LuckyNumbersScreen({ navigation, route }: Props) {
             <TicketNumberBoard
               key={c.id}
               campaign={c}
+              offset={offset}
               sold={sold}
               picked={picked}
               toggle={toggle}
             />
           ) : (
-            <ScrollView contentContainerStyle={s.body}>
-              <Photo c={c} hero />
-              <Label style={s.title}>{c.name}</Label>
-              <Label>
-                {c.winningNumber === null
-                  ? tr(
-                      "Sales ended · Awaiting result",
-                      "ရောင်းချမှုပြီးဆုံးပြီ · ရလဒ်စောင့်နေသည်",
-                    )
-                  : tr("Winning ticket", "ဆုရနံပါတ်") +
-                    "　#" +
-                    ticketLabel(c.winningNumber, c.last)}
-              </Label>
-              {c.drawnAt && (
-                <Label>
-                  {new Date(c.drawnAt).toLocaleString(undefined, {
-                    timeZone: "Asia/Yangon",
-                  })}{" "}
-                  MMT
-                </Label>
-              )}
-              {c.poolHash && (
-                <>
+            <ScrollView contentContainerStyle={styles.result}>
+              <Photo c={c} style={styles.picture} />
+              {c.winningNumber === null ? (
+                <View style={styles.centered}>
+                  <Overline gold>
+                    {tr("Sales ended", "ရောင်းချမှုပြီးဆုံးပြီ")}
+                  </Overline>
                   <Label bold>
-                    {tr("Draw verification", "မဲရလဒ် အတည်ပြုချက်")}
+                    {tr("Awaiting result", "ရလဒ်စောင့်နေသည်")}
                   </Label>
-                  <Label style={s.small}>
+                </View>
+              ) : (
+                <GoldFrame>
+                  <Overline gold>
+                    {won
+                      ? tr("Your winning ticket", "သင့် ဆုရ မဲလက်မှတ်")
+                      : tr("Winning number", "ဆုရနံပါတ်")}
+                  </Overline>
+                  <Label weight="semibold" tabular style={styles.winningNumber}>
+                    {ticketLabel(c.winningNumber, c.last)}
+                  </Label>
+                  {!!c.drawnAt && (
+                    <Label style={styles.meta}>{drawnLabel(c.drawnAt)}</Label>
+                  )}
+                </GoldFrame>
+              )}
+              {c.owned?.length ? (
+                <View style={styles.section}>
+                  <Overline>{tr("Your numbers", "သင့်မဲနံပါတ်များ")}</Overline>
+                  <View style={styles.owned}>
+                    {c.owned.map((n) => (
+                      <Ticket key={n} text={ticketLabel(n, c.last)} />
+                    ))}
+                  </View>
+                </View>
+              ) : null}
+              {!!c.poolHash && (
+                <View style={[styles.section, styles.verify]}>
+                  <Overline>
+                    {tr("Draw verification", "မဲရလဒ် အတည်ပြုချက်")}
+                  </Overline>
+                  <Label style={styles.meta}>
                     drand #{c.beaconRound} · SHA-256
                   </Label>
-                  <Label style={s.small}>{c.poolHash}</Label>
+                  <Label style={styles.meta}>{c.poolHash}</Label>
                   <Action
                     secondary
                     label={tr("Share draw record", "မဲပွဲမှတ်တမ်း မျှဝေရန်")}
@@ -195,20 +235,14 @@ export function LuckyNumbersScreen({ navigation, route }: Props) {
                       );
                     }}
                   />
-                  {message && <Label style={s.gold}>{message}</Label>}
-                </>
+                  {!!message && <Label style={s.gold}>{message}</Label>}
+                </View>
               )}
-              {c.owned?.length ? (
-                <Label>
-                  {tr("Your numbers", "သင့်မဲနံပါတ်များ")}　
-                  {c.owned.map((n) => ticketLabel(n, c.last)).join(", ")}
-                </Label>
-              ) : null}
             </ScrollView>
           )}
           {c.status === "active" && (
-            <View style={s.footer}>
-              {message && <Label style={s.gold}>{message}</Label>}
+            <View style={styles.footer}>
+              {!!message && <Label style={s.gold}>{message}</Label>}
               {!!selectionWarning && (
                 <Label style={s.gold}>{selectionWarning}</Label>
               )}
@@ -217,26 +251,65 @@ export function LuckyNumbersScreen({ navigation, route }: Props) {
                   {tr("Wallet balance is too low.", "လက်ကျန်ငွေ မလုံလောက်ပါ။")}
                 </Label>
               )}
-              <View style={s.row}>
-                <View style={{ flex: 1 }}>
-                  <Label style={[s.muted, s.small]}>{selectionCount}</Label>
-                  <Label bold>{ks(total)}</Label>
+              <View style={styles.picked}>
+                <Overline>{tr("Selected", "ရွေးထား")}</Overline>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  keyboardShouldPersistTaps="handled"
+                  contentContainerStyle={styles.chips}
+                >
+                  {picked.length ? (
+                    // Newest first, so the number just chosen is in view.
+                    [...picked].reverse().map((n) => {
+                      const label = ticketLabel(n, c.last);
+                      return (
+                        <RemoveTicket
+                          key={n}
+                          text={label}
+                          label={
+                            tr("Remove ticket ", "လက်မှတ်ဖယ်ရှားရန် ") + label
+                          }
+                          sold={sold.has(n)}
+                          disabled={buy.isPending}
+                          onPress={() => toggle(n, true)}
+                        />
+                      );
+                    })
+                  ) : (
+                    <Label style={[s.small, s.muted]}>
+                      {tr(
+                        "Tap a number to choose",
+                        "ရွေးလိုသော နံပါတ်ကို နှိပ်ပါ",
+                      )}
+                    </Label>
+                  )}
+                </ScrollView>
+              </View>
+              <View style={styles.checkout}>
+                <View style={styles.flex}>
+                  <Label style={styles.meta}>{selectionCount}</Label>
+                  <Label bold tabular style={styles.total}>
+                    {ks(total)}
+                  </Label>
                 </View>
-                <Action
-                  label={tr("Review tickets", "လက်မှတ်များ စစ်ဆေးရန်")}
-                  disabled={!picked.length || buy.isPending}
-                  onPress={() => {
-                    Keyboard.dismiss();
-                    setReview(true);
-                  }}
-                />
+                <View style={styles.continue}>
+                  <Action
+                    label={tr("Continue", "ဆက်လုပ်ရန်")}
+                    disabled={!picked.length || buy.isPending}
+                    onPress={() => {
+                      Keyboard.dismiss();
+                      setReview(true);
+                    }}
+                  />
+                </View>
               </View>
             </View>
           )}
           <BottomSheet
             showClose
             visible={review && c.status === "active"}
-            snapHeight={292 * Math.max(1, fontScale) + Math.max(16, bottom)}
+            snapHeight={316 * Math.max(1, fontScale) + Math.max(16, bottom)}
             title={tr("Review tickets", "လက်မှတ်များ စစ်ဆေးရန်")}
             subtitle={selectionCount}
             onClose={() => {
@@ -312,6 +385,38 @@ export function LuckyNumbersScreen({ navigation, route }: Props) {
 }
 const styles = StyleSheet.create({
   flex: { flex: 1 },
+  state: { padding: 16 },
+  result: { padding: 16, paddingBottom: 28, gap: 16 },
+  picture: {
+    width: "100%",
+    height: undefined,
+    aspectRatio: 2,
+    borderRadius: 12,
+  },
+  centered: { alignItems: "center" },
+  winningNumber: {
+    fontSize: 58,
+    lineHeight: 76,
+    letterSpacing: 5,
+    color: ink.gold,
+  },
+  meta: { fontSize: 12, color: ink.muted },
+  section: { gap: 8 },
+  owned: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  verify: { borderTopWidth: 1, borderColor: ink.line, paddingTop: 14 },
+  footer: {
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    gap: 10,
+    borderTopWidth: 1,
+    borderTopColor: ink.edge,
+    backgroundColor: ink.card,
+  },
+  picked: { flexDirection: "row", alignItems: "center", gap: 10 },
+  chips: { minHeight: 36, alignItems: "center", gap: 8 },
+  checkout: { flexDirection: "row", alignItems: "center", gap: 16 },
+  total: { fontSize: 22, color: ink.gold },
+  continue: { width: 168 },
   reviewBody: { gap: 6 },
   reviewPhoto: { width: 34, height: 34, borderRadius: 7 },
   reviewBalance: {

@@ -6,7 +6,6 @@ import {
   Pressable,
   ScrollView,
   View,
-  Platform,
   StyleSheet,
 } from "react-native";
 import { useIsFocused } from "@react-navigation/native";
@@ -18,20 +17,88 @@ import { ThemedText } from "@/components/ui/ThemedText";
 import type { RootStackParamList } from "@/navigation/types";
 import { useAuthStore } from "@/store/authStore";
 import { ks } from "@/lottery/data/format";
-import { Action, Label, Layout, Photo, TimeLeft, ink, s, useCopy } from "./ui";
-import { luckyApi, ticketLabel, type Campaign } from "./api";
-import { MyTicketRow } from "./MyTicketRow";
+import {
+  Action,
+  DrawStats,
+  Label,
+  Layout,
+  Overline,
+  Photo,
+  TimeLeft,
+  ink,
+  s,
+  useCopy,
+} from "./ui";
+import { luckyApi, type Campaign } from "./api";
+import { isWinner, MyTicketRow } from "./MyTicketRow";
 
 type Props = NativeStackScreenProps<RootStackParamList, "LuckyDraw">;
 
-function DrawCard({
+/** Why a draw cannot be bought right now, or null when it can. */
+function useClosedReason() {
+  const tr = useCopy();
+  return (c: Campaign) =>
+    c.sold >= c.last - c.first + 1
+      ? tr("Sold out", "ရောင်းကုန်ပြီ")
+      : c.status !== "active"
+        ? tr("Sales ended", "ရောင်းချချိန် ပြီးဆုံးပါပြီ")
+        : null;
+}
+
+function FeaturedCard({
   c,
-  open,
-  featured = false,
+  offset,
+  details,
+  choose,
 }: {
   c: Campaign;
+  offset: number;
+  details: () => void;
+  choose: () => void;
+}) {
+  const tr = useCopy();
+  const closed = useClosedReason()(c);
+  return (
+    <View style={art.featured}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={c.name}
+        accessibilityHint={tr("View prize details", "ဆုအသေးစိတ် ကြည့်ရန်")}
+        onPress={details}
+        style={({ pressed }) => pressed && s.pressed}
+      >
+        <Image
+          source={{ uri: c.pictureUrl }}
+          resizeMode="cover"
+          accessible={false}
+          style={art.hero}
+        />
+        <View style={art.featuredTitle}>
+          <Overline gold>{tr("Featured draw", "အထူး ကံစမ်းမဲ")}</Overline>
+          <Label bold numberOfLines={2} style={art.featuredName}>
+            {c.name}
+          </Label>
+        </View>
+      </Pressable>
+      <View style={art.featuredFoot}>
+        <DrawStats c={c} offset={offset} />
+        <Action
+          label={closed ?? tr("Choose numbers", "နံပါတ်ရွေးရန်")}
+          disabled={closed !== null}
+          onPress={choose}
+        />
+      </View>
+    </View>
+  );
+}
+function DrawRow({
+  c,
+  offset,
+  open,
+}: {
+  c: Campaign;
+  offset: number;
   open: () => void;
-  featured?: boolean;
 }) {
   const tr = useCopy();
   return (
@@ -39,37 +106,20 @@ function DrawCard({
       accessibilityRole="button"
       accessibilityHint={tr("View prize details", "ဆုအသေးစိတ် ကြည့်ရန်")}
       onPress={open}
-      style={({ pressed }) => [
-        art.productCard,
-        featured && art.fullWidth,
-        pressed && art.pressed,
-      ]}
+      style={({ pressed }) => [art.row, pressed && s.pressed]}
     >
-      <Image
-        source={{ uri: c.pictureUrl }}
-        resizeMode="cover"
-        accessible={false}
-        style={[art.poster, featured && art.widePoster]}
-      />
-      <View style={art.cardFooter}>
-        <View style={art.cardText}>
-          <ThemedText
-            weight="semibold"
-            numberOfLines={2}
-            style={featured ? art.featureName : art.name}
-          >
-            {c.name}
-          </ThemedText>
-          <Label style={art.price}>
-            {ks(c.price)}{" "}
-            <Label style={art.caption}>/ {tr("ticket", "စောင်")}</Label>
-          </Label>
-        </View>
-        {featured && (
-          <View style={art.arrow}>
-            <Ionicons name="arrow-forward" color={ink.gold} size={15} />
-          </View>
-        )}
+      <Photo c={c} />
+      <View style={art.rowText}>
+        <Label weight="semibold" numberOfLines={2} style={art.rowName}>
+          {c.name}
+        </Label>
+        <TimeLeft end={c.endsAt} offset={offset} style={art.rowMeta} />
+      </View>
+      <View style={art.rowPriceBox}>
+        <Label bold tabular style={art.rowPrice}>
+          {ks(c.price)}
+        </Label>
+        <Label style={art.rowMeta}>{tr("per ticket", "တစ်စောင်လျှင်")}</Label>
       </View>
     </Pressable>
   );
@@ -86,7 +136,7 @@ function PrizeDetails({
   choose: () => void;
 }) {
   const tr = useCopy();
-  const quantity = c.last - c.first + 1;
+  const closed = useClosedReason()(c);
   return (
     <BottomSheet
       visible
@@ -95,8 +145,8 @@ function PrizeDetails({
       onClose={close}
       footer={
         <Action
-          label={tr("Choose numbers", "နံပါတ်ရွေးရန်")}
-          disabled={c.status !== "active" || c.sold >= quantity}
+          label={closed ?? tr("Choose numbers", "နံပါတ်ရွေးရန်")}
+          disabled={closed !== null}
           onPress={choose}
         />
       }
@@ -106,96 +156,9 @@ function PrizeDetails({
           {c.name}
         </ThemedText>
         {!!c.description && <Label style={s.muted}>{c.description}</Label>}
-        <View style={art.infoRow}>
-          <Label style={s.muted}>{tr("Per ticket", "တစ်စောင်လျှင်")}</Label>
-          <Label bold>{ks(c.price)}</Label>
-        </View>
-        <View style={art.infoRow}>
-          <Label style={s.muted}>{tr("Available", "ကျန်ရှိ")}</Label>
-          <Label bold>
-            {(quantity - c.sold).toLocaleString()} / {quantity.toLocaleString()}
-          </Label>
-        </View>
-        <TimeLeft end={c.endsAt} offset={offset} style={s.gold} />
+        <DrawStats c={c} offset={offset} boxed />
       </ScrollView>
     </BottomSheet>
-  );
-}
-function OwnedCard({
-  c,
-  open,
-  offset,
-}: {
-  c: Campaign;
-  open: () => void;
-  offset: number;
-}) {
-  const tr = useCopy();
-  const owned = c.owned ?? [];
-  const [expanded, setExpanded] = useState(false);
-  const won = c.winningNumber !== null && owned.includes(c.winningNumber);
-  return (
-    <Pressable accessibilityRole="button" onPress={open} style={s.card}>
-      <View style={s.inline}>
-        <Photo c={c} />
-        <View style={{ flex: 1, gap: 4 }}>
-          <Label bold>{c.name}</Label>
-          <Label style={won ? s.gold : s.muted}>
-            {won
-              ? tr("🏆 You won!", "🏆 သင် ဆုရရှိပါပြီ")
-              : c.status === "announced"
-                ? tr("Winner announced", "ဆုရှင် ကြေညာပြီး")
-                : c.status === "ended"
-                  ? tr(
-                      "Ended · Awaiting result",
-                      "ပြီးဆုံးပြီ · ရလဒ်စောင့်နေသည်",
-                    )
-                  : tr("Live draw", "မဲရောင်းချနေသည်")}
-          </Label>
-          {c.status === "active" && <TimeLeft end={c.endsAt} offset={offset} />}
-        </View>
-      </View>
-      <View style={[s.inline, { flexWrap: "wrap" }]}>
-        {owned.slice(0, expanded ? owned.length : 8).map((n) => (
-          <View key={n} style={[s.tag, { backgroundColor: "#e7ddc7" }]}>
-            <Label bold style={{ color: "#1D1830" }}>
-              #{ticketLabel(n, c.last)}
-            </Label>
-          </View>
-        ))}
-        {owned.length > 8 && (
-          <Pressable
-            accessibilityRole="button"
-            onPress={(e) => {
-              e.stopPropagation();
-              setExpanded(!expanded);
-            }}
-          >
-            <Label style={s.gold}>
-              {expanded
-                ? tr("Show less", "အနည်းငယ်သာ ကြည့်ရန်")
-                : "+" + (owned.length - 8)}
-            </Label>
-          </Pressable>
-        )}
-      </View>
-      {c.winningNumber !== null && (
-        <View>
-          <Label style={s.small}>{tr("Winning ticket", "ဆုရနံပါတ်")}</Label>
-          <Label bold style={[s.gold, { fontSize: 32, lineHeight: 46 }]}>
-            #{ticketLabel(c.winningNumber, c.last)}
-          </Label>
-        </View>
-      )}
-      {c.drawnAt && (
-        <Label style={[s.small, s.muted]}>
-          {new Date(c.drawnAt).toLocaleString(undefined, {
-            timeZone: "Asia/Yangon",
-          })}{" "}
-          MMT
-        </Label>
-      )}
-    </Pressable>
   );
 }
 export function LuckyDrawScreen({ navigation, route }: Props) {
@@ -215,47 +178,52 @@ export function LuckyDrawScreen({ navigation, route }: Props) {
     refetchInterval: focused ? 15000 : false,
   });
   const rows = list.data?.pages.flatMap((p) => p.items) ?? [];
-  const grid = scope === "active";
-  const inProgress = mine ? rows.filter((c) => c.status !== "announced") : [];
-  const displayed = mine
-    ? [...inProgress, ...rows.filter((c) => c.status === "announced")]
-    : grid
-      ? rows.slice(1)
-      : rows;
-  const featured = grid ? rows[0] : undefined;
-  const detail =
-    grid && detailId ? rows.find((row) => row.id === detailId) : undefined;
+  const open = (c: Campaign) =>
+    navigation.navigate("LuckyNumbers", { id: c.id });
   const offset = list.data
     ? Date.parse(list.data.pages[0].serverTime) - list.dataUpdatedAt
     : 0;
-  const open = (c: Campaign) =>
-    navigation.navigate("LuckyNumbers", { id: c.id });
+
+  const active = scope === "active";
+  const featured = active ? rows[0] : undefined;
+  // My Tickets reads wins first, then draws still open, then finished ones.
+  const group = (c: Campaign) =>
+    isWinner(c) ? "won" : c.status !== "announced" ? "open" : "past";
+  const displayed = mine
+    ? ["won", "open", "past"].flatMap((g) => rows.filter((c) => group(c) === g))
+    : active
+      ? rows.slice(1)
+      : rows;
+  const detail =
+    active && detailId ? rows.find((row) => row.id === detailId) : undefined;
+
   return (
     <Layout back={() => navigation.goBack()}>
       <FlatList
-        contentContainerStyle={[s.body, mine && { gap: 0 }]}
+        contentContainerStyle={art.list}
         data={displayed}
-        numColumns={grid ? 2 : 1}
-        columnWrapperStyle={grid ? art.gridRow : undefined}
         key={scope}
         keyExtractor={(r) => r.id}
         ListHeaderComponent={
-          <View style={{ gap: 16 }}>
-            <View style={s.tabTrack}>
+          <View>
+            <View style={art.tabs}>
               {(["active", "mine"] as const).map((key) => {
-                const active = mine === (key === "mine");
+                const selected = mine === (key === "mine");
                 return (
                   <Pressable
                     key={key}
                     accessibilityRole="tab"
-                    accessibilityState={{ selected: active }}
+                    accessibilityState={{ selected }}
                     onPress={() => {
                       setHistory(false);
                       navigation.setParams({ tab: key });
                     }}
-                    style={[s.tab, active && s.tabOn]}
+                    style={[art.tab, selected && art.tabOn]}
                   >
-                    <Label bold={active} style={active ? s.gold : s.muted}>
+                    <Label
+                      weight={selected ? "bold" : "medium"}
+                      style={[art.tabText, selected ? s.gold : s.muted]}
+                    >
                       {key === "active"
                         ? tr("Active Draws", "လက်ရှိ ကံစမ်းမဲများ")
                         : tr("My Tickets", "ကျွန်ုပ်၏ မဲလက်မှတ်များ")}
@@ -265,30 +233,40 @@ export function LuckyDrawScreen({ navigation, route }: Props) {
               })}
             </View>
             {featured && (
-              <DrawCard
+              <FeaturedCard
                 c={featured}
-                featured
-                open={() => setDetailId(featured.id)}
+                offset={offset}
+                details={() => setDetailId(featured.id)}
+                choose={() => open(featured)}
               />
             )}
-            {history && !mine && (
-              <Label style={s.title}>
+            {active && displayed.length > 0 && (
+              <Overline style={art.section}>
+                {tr("Open draws", "ဖွင့်ထားသော မဲပွဲများ")}
+              </Overline>
+            )}
+            {scope === "results" && (
+              <Overline style={art.section}>
                 {tr("Past draws", "ပြီးခဲ့သော မဲပွဲများ")}
-              </Label>
+              </Overline>
             )}
-            {list.isPending && <ActivityIndicator color={ink.gold} />}
+            {list.isPending && (
+              <ActivityIndicator color={ink.gold} style={art.state} />
+            )}
             {list.isError && (
-              <Action
-                secondary
-                label={tr(
-                  "Couldn’t load draws · Retry",
-                  "မဲပွဲများ ပြန်တင်ရန်",
-                )}
-                onPress={() => void list.refetch()}
-              />
+              <View style={art.state}>
+                <Action
+                  secondary
+                  label={tr(
+                    "Couldn’t load draws · Retry",
+                    "မဲပွဲများ ပြန်တင်ရန်",
+                  )}
+                  onPress={() => void list.refetch()}
+                />
+              </View>
             )}
             {list.isSuccess && !rows.length && (
-              <Label style={s.muted}>
+              <Label style={[s.muted, art.state]}>
                 {mine
                   ? tr(
                       "Your purchased tickets will appear here.",
@@ -305,44 +283,38 @@ export function LuckyDrawScreen({ navigation, route }: Props) {
           </View>
         }
         renderItem={({ item, index }) => {
-          if (mine) {
-            const result = item.status === "announced";
-            const first = index === 0 || index === inProgress.length;
-            const last =
-              index === inProgress.length - 1 || index === displayed.length - 1;
+          if (active) {
             return (
-              <View>
-                {first && (
-                  <ThemedText
-                    accessibilityRole="header"
-                    variant="section"
-                    style={art.sectionTitle}
-                  >
-                    {result
-                      ? tr("Results", "ရလဒ်များ")
-                      : tr("In progress", "လက်ရှိ မဲပွဲများ")}
-                  </ThemedText>
-                )}
-                <MyTicketRow
-                  campaign={item}
-                  offset={offset}
-                  first={first}
-                  last={last}
-                  open={() => open(item)}
-                />
-              </View>
+              <DrawRow
+                c={item}
+                offset={offset}
+                open={() => setDetailId(item.id)}
+              />
             );
           }
-          return grid ? (
-            <DrawCard c={item} open={() => setDetailId(item.id)} />
-          ) : (
-            <OwnedCard c={item} offset={offset} open={() => open(item)} />
+          const starts =
+            mine &&
+            group(item) !== "won" &&
+            (index === 0 || group(displayed[index - 1]) !== group(item));
+          return (
+            <View>
+              {starts && (
+                <Overline style={art.section}>
+                  {group(item) === "open"
+                    ? tr("Active tickets", "လက်ရှိ မဲလက်မှတ်များ")
+                    : tr("Past draws", "ပြီးခဲ့သော မဲပွဲများ")}
+                </Overline>
+              )}
+              <MyTicketRow
+                campaign={item}
+                offset={offset}
+                open={() => open(item)}
+              />
+            </View>
           );
         }}
         ListFooterComponent={
-          <View
-            style={{ gap: 10, marginTop: mine && list.hasNextPage ? 14 : 0 }}
-          >
+          <View style={art.footer}>
             {list.hasNextPage ? (
               <Action
                 secondary
@@ -354,10 +326,10 @@ export function LuckyDrawScreen({ navigation, route }: Props) {
             {!mine && (
               <Pressable
                 accessibilityRole="button"
-                style={{ paddingVertical: 12 }}
+                style={({ pressed }) => [art.history, pressed && s.pressed]}
                 onPress={() => setHistory(!history)}
               >
-                <Label style={s.gold}>
+                <Label weight="semibold" style={art.historyText}>
                   {history
                     ? tr("Back to active draws", "လက်ရှိမဲပွဲများသို့")
                     : tr(
@@ -365,6 +337,7 @@ export function LuckyDrawScreen({ navigation, route }: Props) {
                         "ပြီးခဲ့သော မဲပွဲများနှင့် ရလဒ်များ",
                       )}
                 </Label>
+                <Ionicons name="chevron-forward" size={16} color={ink.gold} />
               </Pressable>
             )}
           </View>
@@ -386,61 +359,58 @@ export function LuckyDrawScreen({ navigation, route }: Props) {
 }
 
 const art = StyleSheet.create({
-  sectionTitle: { marginTop: 20, marginBottom: 8 },
-  gridRow: { justifyContent: "space-between", alignItems: "stretch" },
-  pressed: { opacity: 0.82 },
-  productCard: {
-    width: "48.5%",
-    backgroundColor: "#242424",
-    borderRadius: 18,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: "#494641",
-    ...Platform.select({
-      ios: {
-        shadowColor: "#000",
-        shadowOpacity: 0.24,
-        shadowRadius: 6,
-        shadowOffset: { width: 0, height: 2 },
-      },
-      android: { elevation: 4 },
-    }),
-  },
-  poster: {
-    width: "100%",
-    aspectRatio: 1.65,
-    backgroundColor: "#151316",
-    borderTopLeftRadius: 17,
-    borderTopRightRadius: 17,
-  },
-  fullWidth: { width: "100%" },
-  widePoster: { aspectRatio: 2.5 },
-  cardFooter: {
+  list: { paddingHorizontal: 16, paddingBottom: 28 },
+  tabs: {
     flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    paddingHorizontal: 11,
-    paddingVertical: 9,
+    borderBottomWidth: 1,
+    borderBottomColor: ink.line,
   },
-  cardText: { flex: 1, gap: 2 },
-  name: { fontSize: 15, lineHeight: 21, color: ink.white },
-  featureName: { fontSize: 20, lineHeight: 27, color: ink.white },
-  caption: { fontSize: 12, lineHeight: 18, color: ink.muted },
-  price: { fontSize: 13, lineHeight: 19, color: ink.gold },
-  arrow: {
+  tab: {
+    flex: 1,
+    minHeight: 46,
     alignItems: "center",
     justifyContent: "center",
-    width: 28,
-    height: 28,
-    borderWidth: 1,
-    borderColor: "#675b45",
-    borderRadius: 14,
+    borderBottomWidth: 2,
+    borderBottomColor: "transparent",
   },
-  sheetBody: { gap: 14, paddingVertical: 12 },
-  infoRow: {
+  tabOn: { borderBottomColor: ink.gold },
+  tabText: { fontSize: 14, textAlign: "center" },
+  featured: {
+    marginTop: 16,
+    borderWidth: 1,
+    borderColor: ink.edge,
+    borderRadius: 12,
+    backgroundColor: ink.card,
+    overflow: "hidden",
+  },
+  hero: { width: "100%", aspectRatio: 2.2, backgroundColor: ink.bg },
+  featuredTitle: { paddingHorizontal: 16, paddingTop: 14 },
+  featuredName: { fontSize: 21 },
+  featuredFoot: { padding: 16, paddingTop: 12, gap: 14 },
+  section: { marginTop: 20, marginBottom: 2 },
+  state: { marginTop: 20 },
+  row: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 14,
+    minHeight: 74,
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: ink.line,
+  },
+  rowText: { flex: 1, minWidth: 0 },
+  rowName: { fontSize: 14 },
+  rowMeta: { fontSize: 12, color: ink.muted },
+  rowPriceBox: { alignItems: "flex-end" },
+  rowPrice: { fontSize: 14, color: ink.gold },
+  footer: { gap: 8, marginTop: 8 },
+  history: {
+    minHeight: 46,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    flexWrap: "wrap",
     gap: 8,
   },
+  historyText: { flex: 1, fontSize: 13, color: ink.gold },
+  sheetBody: { gap: 14, paddingVertical: 12 },
 });
