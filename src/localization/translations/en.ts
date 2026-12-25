@@ -2,6 +2,7 @@ export const en = {
   downloads: {
     library: "Downloads",
     download: "Download",
+    expoGoOnly: "Downloading works only in the MyanFlix app, not in Expo Go.",
     upgrade: "Download with Premium",
     downloaded: "Downloaded",
     downloading: "Downloading",
@@ -407,6 +408,12 @@ export const en = {
     /** The landscape rail under Similar Movies — the category's most-watched titles. */
     recommendedTitle: "Recommended for you",
     recommendedSubtitle: "Most watched in {category}",
+    /** The Play pill on the title page. */
+    playAction: "Play",
+    /** Heading above the description on the title page. */
+    story: "Story",
+    /** The one row of other movies on the title page. */
+    alsoLike: "You may also like",
   },
   player: {
     skipBack: "Skip back 10 seconds",
@@ -492,7 +499,7 @@ export const en = {
     /** The kind line beside the access badge in the series hero. */
     kindSeries: "Series",
     /** Season + episode as one short code, e.g. "S1 E3". */
-    episodeCode: "S{s} E{e}",
+    episodeCode: "S{s}\u00a0E{e}",
     /** The hero line and Play label once the viewer has started the show. */
     continueWatching: "Continue watching",
     /** Under a part-watched episode — whole minutes still to watch. */
@@ -501,6 +508,19 @@ export const en = {
     playEpisodeA11y: "{action}, {title}, season {s} episode {e}",
     /** Spoken by an episode row. */
     episodeA11y: "Episode {n}, {title}",
+    /** The series page's Play pill: {code} is the season + episode code above. */
+    playCode: "Play {code}",
+    continueCode: "Continue {code}",
+    /** An episode card's short number, before its name ("E1 · The First Rain"). */
+    episodeShort: "E{n}",
+    /** After the genres under a series title. */
+    seasonCountOne: "1 season",
+    seasonCount: "{n} seasons",
+    showAll: "Show all {n} episodes",
+    /** The row at the foot of the series page that opens the rest. */
+    moreRow: "Cast, details and comments",
+    /** The series TYPE row ("Korean series") — utils/mediaType.ts. */
+    type: "Type",
   },
   books: {
     title: "Books",

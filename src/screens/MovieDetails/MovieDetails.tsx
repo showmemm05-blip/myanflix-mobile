@@ -1,6 +1,5 @@
-import { useCallback, useMemo, useRef, useState } from "react";
-import { KeyboardAvoidingView, Platform, Share, StyleSheet, View, type ScrollViewInstance } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useCallback, useMemo, useState } from "react";
+import { Alert, KeyboardAvoidingView, Platform, Share, StyleSheet, View, type ScrollViewInstance } from "react-native";
 import { useAnimatedRef, useReducedMotion } from "react-native-reanimated";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import type { CompositeScreenProps } from "@react-navigation/native";
@@ -10,27 +9,18 @@ import { FadeInView } from "@/components/ui/FadeInView";
 import { TopBar } from "@/components/layout/TopBar";
 import { GlassBarBackground, GlassScrollFeed, GlassTarget, useGlassBar } from "@/components/layout/GlassBar";
 import { MovieArtworkOpening } from "@/components/detail/MovieArtworkOpening";
-import { TitleHero, TitleHeroSkeleton, HERO_BODY_OFFSET } from "@/components/detail/TitleHero";
-import {
-  CategoryChips,
-  DetailActions,
-  MetaLine,
-  StatStrip,
-  SubscribeBanner,
-  type DetailAction,
-  type StatItem,
-} from "@/components/detail/DetailBody";
+import { TitleHero, TitleHeroSkeleton, type HeroTag } from "@/components/detail/TitleHero";
+import { DetailCard, FactTiles, OpenRow, type DetailRow, type FactItem } from "@/components/detail/DetailBody";
 import { ExpandableText } from "@/components/detail/ExpandableText";
 import { CastRail } from "@/components/detail/CastRail";
-import { MovieRow } from "@/components/movie/MovieRow";
 import { LandscapeRail, type LandscapeItem } from "@/components/movie/LandscapeRail";
 import { qualityBadgeLabel } from "@/components/movie/mediaItems";
-import { CommentsSection } from "@/components/comments/CommentsSection";
+import { CommentsSection, useCommentTotal } from "@/components/comments/CommentsSection";
 import { KeyboardLiftScrollView } from "@/components/common/KeyboardLiftScrollView";
 import { useMovie, useMovies } from "@/hooks/useMovies";
 import { DownloadSheet } from "@/downloads/DownloadSheet";
 import { resume } from "@/downloads/downloads";
-import { canDownload } from "@/downloads/native";
+import { canDownload, downloadPreview, showDownloadButtons } from "@/downloads/native";
 import { useTitleDownload } from "@/downloads/useTitleDownload";
 import { useSubscriptionStatus } from "@/hooks/useSubscription";
 import { useIsInWatchlist, useToggleWatchlist } from "@/hooks/useWatchlist";
@@ -43,7 +33,7 @@ import { localizedDescription } from "@/utils/localizedDescription";
 import { mediaTypeLabel } from "@/utils/mediaType";
 import { theme } from "@/theme";
 import type { MediaDetailParamList, MainTabParamList, RootStackParamList } from "@/navigation/types";
-import type { Movie, MovieActorRef } from "@/types/movie";
+import type { MovieActorRef } from "@/types/movie";
 import type { MovieCategoryRef } from "@/types/category";
 
 type Props = CompositeScreenProps<
@@ -54,29 +44,27 @@ type Props = CompositeScreenProps<
   >
 >;
 
-/** The boards' rail poster: three and a peek on a 390pt phone. */
-const DETAIL_RAIL_CARD = 112;
-/** Room the pinned transparent top bar takes over the page, below the inset. */
-const TOP_BAR_ROW = 60;
+/** The landscape cards of "You may also like". */
+const ALSO_LIKE_WIDTH = 210;
 
 export function MovieDetailsScreen({ route, navigation }: Props) {
   const { movieId, artworkOrigin } = route.params;
   const reduceMotion = useReducedMotion();
   const openingArtwork = reduceMotion ? undefined : artworkOrigin;
   const { t, language } = useLanguage();
-  const insets = useSafeAreaInsets();
   const dockClearance = useDockClearance();
   const movieQuery = useMovie(movieId);
   const subscriptionQuery = useSubscriptionStatus();
   const isFavorite = useIsInWatchlist(movieId);
   const toggleWatchlist = useToggleWatchlist();
+  const commentTotal = useCommentTotal({ movieId });
+  const [commentsOpen, setCommentsOpen] = useState(false);
   // An animated ref, so the glass bar can follow this page's scroll on the UI thread.
   const scrollRef = useAnimatedRef<ScrollViewInstance>();
   // The glass bar (components/layout/GlassBar): back and share float over the
   // hero, clear at the top, the scroll-edge fade behind them once the page
   // scrolls under them.
   const glass = useGlassBar();
-  const commentsY = useRef(0);
 
   const movie = movieQuery.data;
   const canWatch = !!movie && hasAccess(movieAccessType(movie), subscriptionQuery.data?.isActive ?? false);
@@ -86,56 +74,58 @@ export function MovieDetailsScreen({ route, navigation }: Props) {
   // render, and ["movie", id] is never pre-filled by a list), spending a whole
   // request on the generic top-10 that the guard below has already decided
   // never to show, and then fire a second one when the category arrived.
-  const similarCategory = movie?.categories[0];
-  const similarCategoryId = similarCategory?.id;
+  const similarCategoryId = movie?.categories[0]?.id;
   const similarQuery = useMovies(
     { categoryId: similarCategoryId, limit: 10 },
     { enabled: !!similarCategoryId },
   );
-  // The guard stays. `useMovies` keeps the previous key's data on screen while
-  // the next key loads — right for a search field, wrong here: under a "Similar
-  // movies" heading, with tappable cards, a held-over list from another key is
-  // not a slow row, it is a wrong one. Show nothing until this row's own
-  // results arrive.
-  const similarMovies = useMemo(
-    () => (similarQuery.isPlaceholderData ? [] : (similarQuery.data?.items ?? []).filter((m) => m.id !== movieId)),
-    [similarQuery.isPlaceholderData, similarQuery.data, movieId],
-  );
-
-  /**
-   * "Recommended for you — Most watched in {category}": the same category,
-   * ranked by the server's view counts (sort=mostViewed), minus this title and
-   * anything the Similar row already shows, so the two rows never repeat each
-   * other. Same wait-for-the-category gate and the same held-over-data guard.
-   */
-  const recommendedQuery = useMovies(
+  const popularQuery = useMovies(
     { categoryId: similarCategoryId, sort: "mostViewed", limit: 10 },
     { enabled: !!similarCategoryId },
   );
-  const recommendedItems = useMemo<LandscapeItem[]>(() => {
-    if (recommendedQuery.isPlaceholderData) return [];
-    const shown = new Set(similarMovies.map((m) => m.id));
-    return (recommendedQuery.data?.items ?? [])
-      .filter((m) => m.id !== movieId && !shown.has(m.id))
-      .map((m) => ({
+
+  /**
+   * "You may also like": the same category, then its most watched, each title
+   * once and never this one. `useMovies` keeps the previous key's data on
+   * screen while the next key loads — right for a search field, wrong here: a
+   * held-over list from another key is not a slow row, it is a wrong one.
+   */
+  const alsoLike = useMemo<LandscapeItem[]>(() => {
+    const found = [
+      ...(similarQuery.isPlaceholderData ? [] : (similarQuery.data?.items ?? [])),
+      ...(popularQuery.isPlaceholderData ? [] : (popularQuery.data?.items ?? [])),
+    ];
+    const shown = new Set([movieId]);
+    const items: LandscapeItem[] = [];
+    for (const m of found) {
+      if (shown.has(m.id)) continue;
+      shown.add(m.id);
+      items.push({
         key: m.id,
         title: m.title,
         imageUrl: m.coverUrl ?? m.posterUrl,
         accessType: m.accessType,
         rating: m.rating > 0 ? m.rating : null,
-        meta: [m.releaseYear, m.genre],
+        meta: [m.releaseYear || null, m.genre],
         onPress: () => navigation.push("MovieDetails", { movieId: m.id }),
-      }));
-  }, [recommendedQuery.isPlaceholderData, recommendedQuery.data, similarMovies, movieId, navigation]);
+      });
+    }
+    return items;
+  }, [
+    similarQuery.isPlaceholderData,
+    similarQuery.data,
+    popularQuery.isPlaceholderData,
+    popularQuery.data,
+    movieId,
+    navigation,
+  ]);
 
   const handleWatch = () => navigation.getParent()?.navigate("Player", { movieId });
   const handleSubscribe = useCallback(() => navigation.navigate("Subscribe"), [navigation]);
   const handleShare = () => {
     if (movie) Share.share({ message: movie.title }).catch(() => {});
   };
-  // Stable: the Similar rail's memoized cards take it as a prop.
-  const goToDetails = useCallback((m: Movie) => navigation.push("MovieDetails", { movieId: m.id }), [navigation]);
-  // Memoized: it is the rail's onPress, which is a FlatList cell prop — a
+  // Memoized: it is the cast row's onPress, which is a FlatList cell prop — a
   // fresh identity every render would rebuild every cell.
   const goToActorDetails = useCallback(
     (actor: MovieActorRef) => navigation.navigate("ActorDetails", { actorId: actor.id }),
@@ -145,46 +135,17 @@ export function MovieDetailsScreen({ route, navigation }: Props) {
     (category: MovieCategoryRef) => navigation.navigate("CategoryDetail", { categoryId: category.id }),
     [navigation],
   );
-  const scrollToComments = useCallback(() => {
-    scrollRef.current?.scrollTo({ y: Math.max(0, commentsY.current - insets.top - TOP_BAR_ROW), animated: true });
-  }, [insets.top]);
 
   const download = useTitleDownload(movieId);
   const [pickingQuality, setPickingQuality] = useState(false);
-
-  const actions = useMemo<DetailAction[]>(
-    () => [
-      {
-        key: "favorite",
-        icon: isFavorite ? "heart" : "heart-outline",
-        iconColor: isFavorite ? theme.colors.primary : undefined,
-        label: t.movie.favoritesAction,
-        accessibilityLabel: isFavorite ? t.movie.removeFromFavorites : t.movie.addToFavorites,
-        selected: isFavorite,
-        onPress: () => toggleWatchlist.mutate(movieId),
-      },
-      ...(canDownload
-        ? [
-            {
-              key: "download",
-              icon: download.icon,
-              iconColor: download.color,
-              label: download.label,
-              onPress: () => {
-                if (!movie) return;
-                if (download.item?.state === "failed") void resume(download.item);
-                else if (download.item) navigation.navigate("OfflineLibrary");
-                else if (subscriptionQuery.data && !subscriptionQuery.data.isActive) handleSubscribe();
-                else setPickingQuality(true);
-              },
-            },
-          ]
-        : []),
-      { key: "comments", icon: "chatbubble-outline", label: t.comments.heading, onPress: scrollToComments },
-    ],
-    // toggleWatchlist.mutate is stable for the observer's life.
-    [movie,subscriptionQuery.data,handleSubscribe,navigation,isFavorite, t, movieId, scrollToComments, toggleWatchlist.mutate, download.icon, download.color, download.label, download.item],
-  );
+  const handleDownload = () => {
+    if (!movie) return;
+    if (downloadPreview) return Alert.alert(t.downloads.download, t.downloads.expoGoOnly);
+    if (download.item?.state === "failed") void resume(download.item);
+    else if (download.item) navigation.navigate("OfflineLibrary");
+    else if (subscriptionQuery.data && !subscriptionQuery.data.isActive) handleSubscribe();
+    else setPickingQuality(true);
+  };
 
   if (movieQuery.isLoading) {
     return (
@@ -207,14 +168,42 @@ export function MovieDetailsScreen({ route, navigation }: Props) {
     );
   }
 
-  const stats: StatItem[] = [];
-  if (movie.rating > 0) stats.push({ key: "rating", label: t.movie.statRating, value: movie.rating.toFixed(1), star: true });
-  if (movie.releaseYear) stats.push({ key: "year", label: t.movie.statYear, value: String(movie.releaseYear) });
+  // Categories open their page; a movie without any still says its genre.
+  const tags: HeroTag[] = movie.categories.length
+    ? movie.categories.map((category) => ({
+        key: category.id,
+        label: category.name,
+        onPress: () => goToCategory(category),
+      }))
+    : movie.genre
+      ? [{ key: "genre", label: movie.genre }]
+      : [];
+
+  const facts: FactItem[] = [];
+  if (movie.rating > 0) facts.push({ key: "rating", label: t.movie.statRating, value: movie.rating.toFixed(1), gold: true });
+  if (movie.releaseYear) facts.push({ key: "year", label: t.movie.statYear, value: String(movie.releaseYear) });
   const length = formatDuration(movie.duration);
-  if (length) stats.push({ key: "length", label: t.movie.statLength, value: length });
+  if (length) facts.push({ key: "length", label: t.movie.statLength, value: length });
   if (movie.ageRating) {
-    stats.push({ key: "age", label: t.movie.statAge, value: AGE_RATING_LABELS[movie.ageRating] ?? movie.ageRating });
+    facts.push({ key: "age", label: t.movie.statAge, value: AGE_RATING_LABELS[movie.ageRating] ?? movie.ageRating });
   }
+
+  // The genre gets its own row only when the line under the title shows categories that don't say it.
+  const extraGenre =
+    movie.categories.length > 0 && !movie.categories.some((c) => c.name.toLowerCase() === movie.genre.toLowerCase())
+      ? movie.genre
+      : null;
+  const rows: DetailRow[] = [
+    { key: "director", label: t.movie.director, value: movie.director },
+    { key: "genre", label: t.search.filterGenre, value: extraGenre },
+    { key: "type", label: t.movie.type, value: mediaTypeLabel(t, movie.country, "movie") },
+    { key: "language", label: t.movie.language, value: movie.language },
+    { key: "quality", label: t.player.quality, value: qualityBadgeLabel(movie.maxQuality) },
+  ].filter((row): row is DetailRow => !!row.value);
+
+  // In the app language, or the other one when that is all the movie has.
+  const story = localizedDescription(movie, language)?.trim();
+  const commentsLabel = commentTotal === null ? t.comments.heading : `${t.comments.heading} (${commentTotal})`;
 
   return (
     <View style={styles.container}>
@@ -229,7 +218,7 @@ export function MovieDetailsScreen({ route, navigation }: Props) {
             // Every frame: the glass bar follows this scroll (GlassScrollFeed).
             scrollEventThrottle={16}
             showsVerticalScrollIndicator={false}
-            contentContainerStyle={{ paddingBottom: dockClearance }}
+            contentContainerStyle={styles.scroll}
             // Without this the first tap on "Post" only dismisses the keyboard.
             keyboardShouldPersistTaps="handled"
           >
@@ -238,74 +227,81 @@ export function MovieDetailsScreen({ route, navigation }: Props) {
               revealCopy={!!openingArtwork}
               artUrl={movie.posterUrl ?? movie.coverUrl}
               accessType={movieAccessType(movie)}
-              kindLabel={t.movie.kindFilm}
+              tags={tags}
               action={
                 canWatch
-                  ? { kind: "play", onPress: handleWatch, accessibilityLabel: `${movie.title}, ${t.movie.watchButton}` }
-                  : { kind: "locked", onPress: handleSubscribe, accessibilityLabel: t.movie.subscriptionLocked }
+                  ? {
+                      kind: "play",
+                      label: t.movie.playAction,
+                      onPress: handleWatch,
+                      accessibilityLabel: `${movie.title}, ${t.movie.watchButton}`,
+                    }
+                  : {
+                      kind: "locked",
+                      label: t.series.subscribeToWatch,
+                      onPress: handleSubscribe,
+                      accessibilityLabel: t.movie.subscriptionLocked,
+                    }
+              }
+              leading={{
+                icon: isFavorite ? "heart" : "heart-outline",
+                iconColor: isFavorite ? theme.colors.primary : undefined,
+                label: t.movie.favoritesAction,
+                accessibilityLabel: isFavorite ? t.movie.removeFromFavorites : t.movie.addToFavorites,
+                selected: isFavorite,
+                onPress: () => toggleWatchlist.mutate(movieId),
+              }}
+              trailing={
+                showDownloadButtons
+                  ? { icon: download.icon, iconColor: download.color, label: download.label, onPress: handleDownload }
+                  : null
               }
             />
 
-            <FadeInView style={styles.body}>
-              {!canWatch && <SubscribeBanner label={t.movie.subscriptionLocked} onPress={handleSubscribe} />}
+            <FadeInView style={[styles.panel, { paddingBottom: dockClearance }]}>
+              {facts.length > 0 && (
+                <View style={styles.block}>
+                  <FactTiles items={facts} />
+                </View>
+              )}
 
-              <StatStrip items={stats} />
-              <MetaLine quality={qualityBadgeLabel(movie.maxQuality)} parts={[mediaTypeLabel(t, movie.country, "movie"), movie.language, movie.genre]} />
-              {movie.director ? (
-                <ThemedText variant="caption" weight="regular" color={theme.colors.textMuted} style={styles.director}>
-                  {`${t.movie.director} · ${movie.director}`}
-                </ThemedText>
+              {story ? (
+                <View style={styles.block}>
+                  <ThemedText variant="section" accessibilityRole="header">
+                    {t.movie.story}
+                  </ThemedText>
+                  <ExpandableText
+                    text={story}
+                    moreLabel={t.common.showMore}
+                    lessLabel={t.common.showLess}
+                    style={styles.story}
+                  />
+                </View>
               ) : null}
 
-              <CategoryChips categories={movie.categories} onSelect={goToCategory} />
-
-              {/* In the app language, or the other one when that is all the movie has. */}
-              <ExpandableText
-                text={localizedDescription(movie, language)}
-                moreLabel={t.common.showMore}
-                lessLabel={t.common.showLess}
-              />
-
-              <DetailActions actions={actions} />
-            </FadeInView>
-
-            {/* Nothing at all when the catalogue carries no cast — no empty
-                section, no lone header. */}
-            {!!movie.actors?.length && (
-              <View style={styles.section}>
+              {/* Nothing at all when the catalogue carries no cast. */}
+              {!!movie.actors?.length && (
                 <CastRail title={t.movie.cast} actors={movie.actors} onPress={goToActorDetails} />
-              </View>
-            )}
+              )}
 
-            {similarMovies.length > 0 && (
-              <View style={styles.section}>
-                <MovieRow
-                  title={t.movie.similarMovies}
-                  movies={similarMovies}
-                  onPressMovie={goToDetails}
-                  cardWidth={DETAIL_RAIL_CARD}
-                />
-              </View>
-            )}
+              {rows.length > 0 && (
+                <View style={styles.block}>
+                  <DetailCard rows={rows} />
+                </View>
+              )}
 
-            {recommendedItems.length > 0 && similarCategory && (
-              <View style={styles.section}>
-                <LandscapeRail
-                  title={t.movie.recommendedTitle}
-                  subtitle={t.movie.recommendedSubtitle.replace("{category}", similarCategory.name)}
-                  items={recommendedItems}
-                />
-              </View>
-            )}
+              {alsoLike.length > 0 && (
+                <LandscapeRail title={t.movie.alsoLike} items={alsoLike} cardWidth={ALSO_LIKE_WIDTH} />
+              )}
 
-            <View
-              style={styles.section}
-              onLayout={(event) => {
-                commentsY.current = event.nativeEvent.layout.y;
-              }}
-            >
-              <CommentsSection movieId={movieId} />
-            </View>
+              {commentsOpen ? (
+                <CommentsSection movieId={movieId} />
+              ) : (
+                <View style={styles.block}>
+                  <OpenRow label={commentsLabel} onPress={() => setCommentsOpen(true)} />
+                </View>
+              )}
+            </FadeInView>
           </KeyboardLiftScrollView>
           <GlassScrollFeed scrollRef={scrollRef} scrollY={glass.scrollY} />
         </KeyboardAvoidingView>
@@ -345,8 +341,17 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     padding: theme.layout.screenPadding,
   },
-  body: { paddingHorizontal: theme.layout.screenPadding, paddingTop: HERO_BODY_OFFSET },
-  director: { marginTop: 6 },
-  /** The boards' 36pt between sections. */
-  section: { marginTop: 36 },
+  scroll: { flexGrow: 1 },
+  /** The rounded panel under the poster; it runs to the foot of the page. */
+  panel: {
+    flexGrow: 1,
+    gap: 24,
+    marginTop: 16,
+    paddingTop: 20,
+    borderTopLeftRadius: theme.radius["3xl"],
+    borderTopRightRadius: theme.radius["3xl"],
+    backgroundColor: theme.colors.surface,
+  },
+  block: { paddingHorizontal: theme.layout.screenPadding },
+  story: { marginTop: 8 },
 });

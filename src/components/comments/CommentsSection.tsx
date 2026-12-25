@@ -19,6 +19,15 @@ import { useScrollIntoView } from "@/hooks/useKeyboardLift";
 import { theme } from "@/theme";
 import { COMMENT_MAX_LENGTH, type Comment, type CommentTarget } from "@/types/comment";
 
+/** How many comments a title has, replies included; null until the thread has loaded. */
+export function useCommentTotal(target: CommentTarget): number | null {
+  const comments = useComments(target).data;
+  return useMemo(
+    () => (comments ? comments.reduce((sum, comment) => sum + 1 + comment.replyCount, 0) : null),
+    [comments],
+  );
+}
+
 /**
  * The comment thread under a movie, a series or a book — the mobile counterpart of the
  * website's components/comments/CommentsSection.tsx, same behaviour and the
@@ -49,10 +58,7 @@ export function CommentsSection(target: CommentTarget) {
   const [repliesError, setRepliesError] = useState<string | null>(null);
 
   const comments = useMemo(() => commentsQuery.data ?? [], [commentsQuery.data]);
-  const total = useMemo(
-    () => comments.reduce((sum, comment) => sum + 1 + comment.replyCount, 0),
-    [comments],
-  );
+  const total = useCommentTotal(target) ?? 0;
 
   const appendReplies = useCallback(
     (commentId: string, replies: Comment[]) =>

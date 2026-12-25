@@ -133,6 +133,12 @@ export const theme = {
     /** An initials avatar's disc and ink (the signed-in user's avatar in the app bar). */
     avatar: "#2B1A1E",
     onAvatar: "#FF8A8F",
+    /** The other tints of a title page's cast tiles (the first is `avatar`), with their inks. */
+    tintBlue: "#1A2430",
+    onTintBlue: "#8FC7FF",
+    tintGreen: "#1B2A20",
+    onTintGreen: "#86E3AE",
+    tintGold: "#2C2416",
 
     /* ---- roles ---- */
     /** GOLD — premium/subscription badges, ratings, crowns, the Subscribe button. */

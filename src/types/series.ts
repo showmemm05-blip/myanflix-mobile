@@ -1,4 +1,4 @@
-import type { AccessType, FacetValue, MovieActorRef } from "@/types/movie";
+import type { AccessType, AgeRating, FacetValue, MovieActorRef } from "@/types/movie";
 import type { MovieCategoryRef } from "@/types/category";
 
 export interface Series {
@@ -24,6 +24,8 @@ export interface Series {
   releaseYear: number;
   /** Admin-set 0–10, same meaning as Movie.rating: 0 = not rated, shown as nothing. */
   rating: number;
+  /** Staff-chosen, as Movie.ageRating; null = not set. Optional so an older backend row still type-checks. */
+  ageRating?: AgeRating | null;
   accessType: AccessType;
   categories: MovieCategoryRef[];
   /**

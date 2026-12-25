@@ -1,4 +1,5 @@
-import { requireOptionalNativeModule, type NativeModule } from "expo";
+import { Platform } from "react-native";
+import { isRunningInExpoGo, requireOptionalNativeModule, type NativeModule } from "expo";
 
 /**
  * The phone's own downloader (modules/offline-download-service). It keeps
@@ -47,6 +48,14 @@ const native = requireOptionalNativeModule<OfflineModule>("MyanFlixOffline");
 /** Null where saving for offline is not built yet (iOS, web, Android below 8). */
 export const Offline = native?.isSupported() ? native : null;
 export const canDownload = Offline !== null;
+
+/**
+ * Expo Go cannot load the module above, so nothing can be saved there. The movie
+ * and series pages still draw their download buttons, so the screen looks as it
+ * does in the app; pressing one only says where downloading works.
+ */
+export const downloadPreview = !canDownload && Platform.OS === "android" && isRunningInExpoGo();
+export const showDownloadButtons = canDownload || downloadPreview;
 
 const SUBTITLE_SCHEME = "offline-subtitle:";
 

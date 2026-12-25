@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from "react";
+import { useEffect } from "react";
 import { Pressable, StyleSheet, View, useWindowDimensions } from "react-native";
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
@@ -21,28 +21,47 @@ import { PulseDots } from "@/components/detail/PulseDots";
 import { theme, withAlpha } from "@/theme";
 import type { AccessType } from "@/types/movie";
 
-/** MovieDetail.dc.html: a 540pt hero on a 390pt-wide board. */
+/** The poster's height on a 390pt-wide screen. */
 const HERO_RATIO = 540 / 390;
-/** Never more than this share of the window, so the body peeks on short phones. */
+/** Never more than this share of the window, so the panel peeks on short phones. */
 const MAX_WINDOW_SHARE = 0.72;
 const MIN_HERO = 360;
-/** The floating round action: 72pt, centred on the hero's bottom edge less 2pt. */
-export const HERO_ACTION_SIZE = 72;
-const ACTION_DROP = 34;
-/** Room the title keeps clear on its right for the floating action. */
-const ACTION_LANE = HERO_ACTION_SIZE + 16 + 16;
-/** The board's 140pt top scrim and 300pt bottom dissolve. */
-const TOP_SCRIM = 140;
-const BOTTOM_SCRIM = 300;
-/** Space the body below needs on top so its first row clears the floating action. */
-export const HERO_BODY_OFFSET = 44;
+/** How far the Play row hangs below the poster, on the page ground. */
+const CONTENT_DROP = 60;
+/** The Play pill and the two round buttons beside it. */
+const PILL_HEIGHT = 56;
+const PILL_MAX_WIDTH = 220;
+const SIDE_DISC = 56;
+/** No wider than the disc: every point saved here goes to the pill's words on a narrow phone. */
+const SIDE_WIDTH = SIDE_DISC;
 
 export type HeroActionKind = "play" | "locked" | "busy" | "disabled";
 
+/** The wide pill: Play, or what stands in for it. */
 export interface HeroAction {
   kind: HeroActionKind;
+  label: string;
   onPress?: () => void;
-  accessibilityLabel: string;
+  /** Spoken name — defaults to the label. */
+  accessibilityLabel?: string;
+}
+
+/** A round button beside the pill: an icon with a word under it. */
+export interface HeroSideAction {
+  icon: keyof typeof Ionicons.glyphMap;
+  iconColor?: string;
+  label: string;
+  accessibilityLabel?: string;
+  /** A toggle's state (the Favorites heart). */
+  selected?: boolean;
+  onPress: () => void;
+}
+
+/** One word of the line under the title. A category opens its page. */
+export interface HeroTag {
+  key: string;
+  label: string;
+  onPress?: () => void;
 }
 
 interface Props {
@@ -50,15 +69,15 @@ interface Props {
   /** Portrait key art first (posterUrl ?? coverUrl) — the hero is taller than it is wide. */
   artUrl?: string | null;
   accessType?: AccessType | null;
-  /** "Film" / "Series" beside the access badge. */
-  kindLabel?: string;
-  /** One bold line under the title — "Start watching · S1 E1". */
-  subline?: string | null;
-  /** The floating round control on the hero's bottom-right edge. Null hides it. */
-  action?: HeroAction | null;
+  tags: HeroTag[];
+  /** Null hides the pill (a series known to have no episodes). */
+  action: HeroAction | null;
+  /** Left of the pill. */
+  leading: HeroSideAction;
+  /** Right of the pill. Null keeps the space, so the pill stays centred. */
+  trailing: HeroSideAction | null;
   /** Shown instead of the art when there is none. */
   fallbackIcon?: keyof typeof Ionicons.glyphMap;
-  children?: ReactNode;
   revealCopy?: boolean;
 }
 
@@ -68,23 +87,30 @@ export function useTitleHeroHeight(): number {
 }
 
 /**
- * The Marquee title hero shared by MovieDetails and SeriesDetails: the art
- * full-bleed under the status bar with the board's two scrims, the access
- * badge + kind line, the 34pt black title and an optional bold subline on the
- * bottom-left, and the 72pt round action (white Play, gold lock, or its busy /
- * disabled forms) floating on the bottom edge.
+ * The top of a title page, shared by MovieDetails and SeriesDetails: the poster
+ * full-bleed under the status bar, fading into the page, with the access badge,
+ * the title, one line of genres and the Play pill between its two round buttons
+ * centred over the foot of it.
  *
  * The block is a MIN height, not a fixed one: a long Burmese title at a large
  * text size grows the hero downwards instead of climbing under the top bar.
- * zIndex keeps the half of the action that hangs below the hero tappable over
- * the body that follows it.
  */
-export function TitleHero({ title, artUrl, accessType, kindLabel, subline, action, fallbackIcon = "film-outline", children, revealCopy = false }: Props) {
-  const heroHeight = useTitleHeroHeight();
+export function TitleHero({
+  title,
+  artUrl,
+  accessType,
+  tags,
+  action,
+  leading,
+  trailing,
+  fallbackIcon = "film-outline",
+  revealCopy = false,
+}: Props) {
+  const artHeight = useTitleHeroHeight();
   const insets = useSafeAreaInsets();
   const reduceMotion = useReducedMotion();
 
-  // "open": the art settles in from a slight zoom; "float": the action rises in after it.
+  // "open": the art settles in from a slight zoom; then the buttons rise in.
   const artScale = useSharedValue(reduceMotion ? 1 : 1.08);
   const artOpacity = useSharedValue(reduceMotion ? 1 : 0.3);
   const actionIn = useSharedValue(reduceMotion ? 1 : 0);
@@ -109,15 +135,14 @@ export function TitleHero({ title, artUrl, accessType, kindLabel, subline, actio
     opacity: copyIn.value,
     transform: [{ translateY: (1 - copyIn.value) * 8 }],
   }));
-
   const artStyle = useAnimatedStyle(() => ({ opacity: artOpacity.value, transform: [{ scale: artScale.value }] }));
   const actionStyle = useAnimatedStyle(() => ({
     opacity: actionIn.value,
-    transform: [{ translateY: (1 - actionIn.value) * 12 }, { scale: 0.9 + actionIn.value * 0.1 }],
+    transform: [{ translateY: (1 - actionIn.value) * 12 }],
   }));
 
   return (
-    <View style={[styles.hero, { minHeight: heroHeight }]}>
+    <View style={[styles.hero, { minHeight: artHeight + CONTENT_DROP }]}>
       <View style={styles.artClip} pointerEvents="none">
         <Animated.View style={[StyleSheet.absoluteFill, artStyle]}>
           {artUrl ? (
@@ -135,56 +160,65 @@ export function TitleHero({ title, artUrl, accessType, kindLabel, subline, actio
             </View>
           )}
         </Animated.View>
+        {/* One wash: a little shade for the top bar, clear art, then the page colour. */}
         <LinearGradient
-          colors={[withAlpha(theme.colors.background, 0.7), withAlpha(theme.colors.background, 0)]}
-          style={[styles.topScrim, { height: insets.top + TOP_SCRIM }]}
-        />
-        <LinearGradient
-          colors={[withAlpha(theme.colors.background, 0), withAlpha(theme.colors.background, 0.86), theme.colors.background]}
-          locations={[0, 0.62, 1]}
-          style={[styles.bottomScrim, { height: Math.min(BOTTOM_SCRIM, heroHeight * 0.62) }]}
+          colors={[
+            withAlpha(theme.colors.background, 0.6),
+            withAlpha(theme.colors.background, 0),
+            withAlpha(theme.colors.background, 0),
+            withAlpha(theme.colors.background, 0.86),
+            theme.colors.background,
+          ]}
+          locations={[0, 0.22, 0.42, 0.78, 1]}
+          style={StyleSheet.absoluteFill}
         />
       </View>
 
-      <Animated.View
-        style={[
-          styles.text,
-          revealCopy && copyStyle,
-          { paddingTop: insets.top + 64 },
-          action ? { paddingRight: ACTION_LANE } : styles.textNoAction,
-        ]}
-      >
-        {(accessType || kindLabel) && (
-          <View style={styles.kindRow}>
-            {accessType ? <AccessBadge accessType={accessType} /> : null}
-            {kindLabel ? (
-              <ThemedText variant="caption" weight="medium" color={theme.colors.textBody}>
-                {kindLabel}
-              </ThemedText>
-            ) : null}
+      <Animated.View style={[styles.copy, revealCopy && copyStyle, { paddingTop: insets.top + 64 }]}>
+        {accessType ? (
+          <View style={styles.badgeRow}>
+            <AccessBadge accessType={accessType} />
           </View>
-        )}
+        ) : null}
         <ThemedText variant="display" accessibilityRole="header" style={styles.title}>
           {title}
         </ThemedText>
-        {subline ? (
-          <ThemedText variant="caption" weight="bold" color={theme.colors.textBody} style={styles.subline}>
-            {subline}
-          </ThemedText>
-        ) : null}
-        {children}
+        {tags.length > 0 && (
+          <View style={styles.tags}>
+            {tags.map((tag, index) => (
+              <View key={tag.key} style={styles.tag}>
+                <Pressable
+                  onPress={tag.onPress}
+                  disabled={!tag.onPress}
+                  accessibilityRole={tag.onPress ? "button" : "text"}
+                  hitSlop={{ top: 12, bottom: 12, left: 4, right: 4 }}
+                  style={({ pressed }) => [styles.tagPress, pressed && styles.tagPressed]}
+                >
+                  <ThemedText variant="caption" weight="bold" color={theme.colors.textBody} style={styles.tagText}>
+                    {tag.label}
+                  </ThemedText>
+                </Pressable>
+                {index < tags.length - 1 && (
+                  <ThemedText variant="caption" color={theme.colors.textFaint}>
+                    ·
+                  </ThemedText>
+                )}
+              </View>
+            ))}
+          </View>
+        )}
       </Animated.View>
 
-      {action ? (
-        <Animated.View style={[styles.actionSlot, actionStyle]}>
-          <HeroActionButton action={action} />
-        </Animated.View>
-      ) : null}
+      <Animated.View style={[styles.controls, actionStyle]}>
+        <SideButton action={leading} />
+        {action ? <PillButton action={action} /> : null}
+        {trailing ? <SideButton action={trailing} /> : <View style={styles.side} />}
+      </Animated.View>
     </View>
   );
 }
 
-function HeroActionButton({ action }: { action: HeroAction }) {
+function PillButton({ action }: { action: HeroAction }) {
   const reduceMotion = useReducedMotion();
   const { kind } = action;
   const fill =
@@ -197,33 +231,55 @@ function HeroActionButton({ action }: { action: HeroAction }) {
       onPress={action.onPress}
       disabled={inert}
       accessibilityRole="button"
-      accessibilityLabel={action.accessibilityLabel}
+      accessibilityLabel={action.accessibilityLabel ?? action.label}
       accessibilityState={{ disabled: inert, busy: kind === "busy" }}
       style={({ pressed }) => [
-        styles.action,
+        styles.pill,
         { backgroundColor: fill },
-        kind !== "disabled" && styles.actionLifted,
-        pressed && !inert && (reduceMotion ? styles.actionPressedStill : styles.actionPressed),
+        pressed && !inert && (reduceMotion ? styles.pressedStill : styles.pressed),
       ]}
     >
       {kind === "busy" ? (
-        <PulseDots color={theme.colors.onPlay} />
-      ) : kind === "locked" ? (
-        <Ionicons name="lock-closed" size={26} color={ink} />
+        <PulseDots color={ink} />
       ) : (
-        <Ionicons name="play" size={28} color={ink} style={styles.playGlyph} />
+        <>
+          <Ionicons name={kind === "locked" ? "lock-closed" : "play"} size={20} color={ink} />
+          <ThemedText variant="button" numberOfLines={2} style={[styles.pillLabel, { color: ink }]}>
+            {action.label}
+          </ThemedText>
+        </>
       )}
     </Pressable>
   );
 }
 
-/** The hero's silhouette while the title loads: the art block, then the title lines. */
+function SideButton({ action }: { action: HeroSideAction }) {
+  const reduceMotion = useReducedMotion();
+  return (
+    <Pressable
+      onPress={action.onPress}
+      accessibilityRole="button"
+      accessibilityLabel={action.accessibilityLabel ?? action.label}
+      accessibilityState={action.selected !== undefined ? { selected: action.selected } : undefined}
+      style={({ pressed }) => [styles.side, pressed && (reduceMotion ? styles.pressedStill : styles.pressed)]}
+    >
+      <View style={styles.sideDisc}>
+        <Ionicons name={action.icon} size={24} color={action.iconColor ?? theme.colors.text} />
+      </View>
+      <ThemedText variant="label" numberOfLines={2} color={theme.colors.textMuted} style={styles.sideLabel}>
+        {action.label}
+      </ThemedText>
+    </Pressable>
+  );
+}
+
+/** The hero's silhouette while the title loads: the art, then the title, pill and buttons. */
 export function TitleHeroSkeleton({ artUrl }: { artUrl?: string } = {}) {
-  const heroHeight = useTitleHeroHeight();
+  const artHeight = useTitleHeroHeight();
   return (
     <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
       {artUrl ? (
-        <View style={{ height: heroHeight }}>
+        <View style={{ height: artHeight }}>
           <Image source={{ uri: artUrl }} style={StyleSheet.absoluteFill} contentFit="cover" accessible={false} />
           <LinearGradient
             colors={[withAlpha(theme.colors.background, 0), theme.colors.background]}
@@ -231,54 +287,80 @@ export function TitleHeroSkeleton({ artUrl }: { artUrl?: string } = {}) {
           />
         </View>
       ) : (
-        <Skeleton width="100%" height={heroHeight} radius="xs" style={styles.skeletonArt} />
+        <Skeleton width="100%" height={artHeight} radius="xs" style={styles.skeletonArt} />
       )}
-      <View style={styles.skeletonText}>
-        <Skeleton width="62%" height={30} radius="sm" />
-        <Skeleton width="38%" height={14} radius="xs" style={styles.skeletonGap} />
-        <View style={styles.skeletonStats}>
-          <Skeleton width={72} height={36} radius="sm" />
-          <Skeleton width={72} height={36} radius="sm" />
-          <Skeleton width={72} height={36} radius="sm" />
+      <View style={styles.skeletonCopy}>
+        <Skeleton width={80} height={24} radius="pill" />
+        <Skeleton width="62%" height={30} radius="sm" style={styles.skeletonTitle} />
+        <Skeleton width="42%" height={14} radius="xs" style={styles.skeletonTags} />
+        <View style={styles.controls}>
+          <Skeleton width={SIDE_DISC} height={SIDE_DISC} radius="3xl" />
+          <Skeleton width={PILL_MAX_WIDTH - 44} height={PILL_HEIGHT} radius="3xl" />
+          <Skeleton width={SIDE_DISC} height={SIDE_DISC} radius="3xl" />
         </View>
-        <Skeleton width="100%" height={14} radius="xs" style={styles.skeletonLine} />
-        <Skeleton width="92%" height={14} radius="xs" style={styles.skeletonLineTight} />
-        <Skeleton width="70%" height={14} radius="xs" style={styles.skeletonLineTight} />
       </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  hero: { justifyContent: "flex-end", zIndex: 1 },
-  artClip: { ...StyleSheet.absoluteFill, overflow: "hidden", backgroundColor: theme.colors.surface },
+  hero: { justifyContent: "flex-end" },
+  artClip: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: CONTENT_DROP,
+    overflow: "hidden",
+    backgroundColor: theme.colors.surface,
+  },
   fallback: { ...StyleSheet.absoluteFill, alignItems: "center", justifyContent: "center" },
-  topScrim: { position: "absolute", top: 0, left: 0, right: 0 },
-  bottomScrim: { position: "absolute", bottom: 0, left: 0, right: 0 },
-  text: { paddingLeft: theme.layout.screenPadding, paddingBottom: 26 },
-  textNoAction: { paddingRight: theme.layout.screenPadding },
-  kindRow: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: theme.spacing.sm },
-  title: { marginTop: 10 },
-  subline: { marginTop: 6 },
-  actionSlot: { position: "absolute", right: theme.layout.screenPadding, bottom: -ACTION_DROP },
-  action: {
-    width: HERO_ACTION_SIZE,
-    height: HERO_ACTION_SIZE,
-    borderRadius: HERO_ACTION_SIZE / 2,
+  copy: { alignItems: "center", paddingHorizontal: theme.layout.screenPadding },
+  badgeRow: { flexDirection: "row", justifyContent: "center" },
+  title: { marginTop: 10, textAlign: "center" },
+  tags: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", columnGap: 6, marginTop: 6 },
+  tag: { flexDirection: "row", alignItems: "center", gap: 6, maxWidth: "100%" },
+  tagPress: { flexShrink: 1 },
+  tagPressed: { opacity: 0.6 },
+  tagText: { textAlign: "center" },
+  controls: {
+    flexDirection: "row",
+    justifyContent: "center",
+    alignItems: "flex-start",
+    gap: 10,
+    marginTop: 20,
+    paddingHorizontal: theme.layout.screenPadding,
+  },
+  pill: {
+    flex: 1,
+    maxWidth: PILL_MAX_WIDTH,
+    minHeight: PILL_HEIGHT,
+    borderRadius: theme.radius["3xl"],
+    flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
   },
-  /** The board's 0 14 36 rgba(0,0,0,0.6) lift — the theme's largest shadow. */
-  actionLifted: theme.shadow.lg,
-  actionPressed: { transform: [{ scale: 0.96 }] },
-  actionPressedStill: { opacity: 0.8 },
-  /** The play triangle's optical centre sits right of its box. */
-  playGlyph: { marginLeft: 3 },
+  pillLabel: { flexShrink: 1, textAlign: "center" },
+  side: { width: SIDE_WIDTH, alignItems: "center", gap: 6 },
+  sideDisc: {
+    width: SIDE_DISC,
+    height: SIDE_DISC,
+    borderRadius: SIDE_DISC / 2,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: theme.colors.tonal,
+  },
+  /** Wider than its button, so a long Burmese word stays on one line; it sits below the pill. */
+  sideLabel: { textAlign: "center", letterSpacing: 0, marginHorizontal: -14 },
+  pressed: { transform: [{ scale: 0.96 }] },
+  pressedStill: { opacity: 0.75 },
   skeletonArt: { borderRadius: 0 },
   skeletonScrim: { position: "absolute", bottom: 0, left: 0, right: 0, height: "55%" },
-  skeletonText: { marginTop: -60, paddingHorizontal: theme.layout.screenPadding },
-  skeletonGap: { marginTop: 14 },
-  skeletonStats: { flexDirection: "row", gap: theme.spacing.md, marginTop: HERO_BODY_OFFSET },
-  skeletonLine: { marginTop: 28 },
-  skeletonLineTight: { marginTop: 10 },
+  /** Pulls the lines up over the foot of the art, where the loaded page has them. */
+  skeletonCopy: { marginTop: -134, alignItems: "center" },
+  skeletonTitle: { marginTop: 10 },
+  skeletonTags: { marginTop: 8 },
 });

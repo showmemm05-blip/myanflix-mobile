@@ -30,17 +30,19 @@ export function useTitleDownload(movieId: string) {
   return { item, ...look };
 }
 
-/** Titles this account already has or is getting. */
-export function useSavedIds() {
+/** A season as its one button sees it: the episodes still to get, and whether the rest have arrived. */
+export function useSeasonDownload(episodeIds: string[]) {
   const owner = useDownloadOwner();
   const items = library((s) => s.items);
-  return useMemo(
-    () =>
-      new Set(
-        items
-          .filter((x) => x.userId === owner && x.state !== "removing" && x.state !== "failed")
-          .map((x) => x.movieId),
-      ),
-    [items, owner],
-  );
+  return useMemo(() => {
+    const mine = new Map(
+      items
+        .filter((x) => x.userId === owner && x.state !== "removing" && x.state !== "failed")
+        .map((x) => [x.movieId, x.state]),
+    );
+    return {
+      missing: episodeIds.filter((id) => !mine.has(id)),
+      ready: episodeIds.length > 0 && episodeIds.every((id) => mine.get(id) === "ready"),
+    };
+  }, [items, owner, episodeIds]);
 }

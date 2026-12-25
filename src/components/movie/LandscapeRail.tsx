@@ -146,21 +146,33 @@ interface RailProps {
   items: LandscapeItem[];
   /** A cell after the last card ("Show more"). Pass a stable element. */
   endTile?: ReactElement | null;
+  /** Card width; the art keeps its 16:9 shape (the title pages pass 210). */
+  cardWidth?: number;
 }
 
 const keyExtractor = (item: LandscapeItem) => item.key;
 const Separator = () => <View style={styles.separator} />;
 
 /** A heading over a horizontally scrolling row of LandscapeCards. Renders nothing when empty. */
-export function LandscapeRail({ title, subtitle, accessory, items, endTile }: RailProps) {
-  const renderItem = useCallback<ListRenderItem<LandscapeItem>>(({ item }) => <LandscapeCard item={item} />, []);
+export function LandscapeRail({
+  title,
+  subtitle,
+  accessory,
+  items,
+  endTile,
+  cardWidth = LANDSCAPE_CARD_WIDTH,
+}: RailProps) {
+  const renderItem = useCallback<ListRenderItem<LandscapeItem>>(
+    ({ item }) => <LandscapeCard item={item} width={cardWidth} />,
+    [cardWidth],
+  );
   const getItemLayout = useCallback(
     (_: ArrayLike<LandscapeItem> | null | undefined, index: number) => ({
-      length: LANDSCAPE_CARD_WIDTH,
-      offset: theme.layout.screenPadding + (LANDSCAPE_CARD_WIDTH + GAP) * index,
+      length: cardWidth,
+      offset: theme.layout.screenPadding + (cardWidth + GAP) * index,
       index,
     }),
-    [],
+    [cardWidth],
   );
   const footer = useMemo(() => (endTile ? <View style={styles.endTile}>{endTile}</View> : null), [endTile]);
 
@@ -179,7 +191,7 @@ export function LandscapeRail({ title, subtitle, accessory, items, endTile }: Ra
         ListFooterComponent={footer ?? undefined}
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={styles.list}
-        snapToInterval={LANDSCAPE_CARD_WIDTH + GAP}
+        snapToInterval={cardWidth + GAP}
         decelerationRate="fast"
         snapToAlignment="start"
         initialNumToRender={3}

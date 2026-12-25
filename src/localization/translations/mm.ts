@@ -4,6 +4,7 @@ export const mm = {
   downloads: {
     library: "ဒေါင်းလုဒ်များ",
     download: "ဒေါင်းလုဒ်ဆွဲရန်",
+    expoGoOnly: "Expo Go မှာ ဒေါင်းလုဒ်ဆွဲလို့ မရပါဘူး။ MyanFlix အက်ပ်မှာပဲ ဒေါင်းလုဒ်ဆွဲလို့ ရပါတယ်။",
     upgrade: "Premium ဖြင့် ဒေါင်းလုဒ်ဆွဲရန်",
     downloaded: "ဒေါင်းလုဒ်ပြီး",
     downloading: "ဒေါင်းလုဒ်ဆွဲနေသည်",
@@ -344,6 +345,9 @@ export const mm = {
     favoritesAction: "အကြိုက်ဆုံး",
     recommendedTitle: "သင်ကြိုက်နိုင်တဲ့ ရုပ်ရှင်များ",
     recommendedSubtitle: "{category} ထဲက အကြည့်အများဆုံး ရုပ်ရှင်များ",
+    playAction: "ကြည့်ရန်",
+    story: "ဇာတ်လမ်း",
+    alsoLike: "သင်ကြိုက်နိုင်သည်များ",
   },
   player: {
     skipBack: "၁၀ စက္ကန့် နောက်ပြန်သွားရန်",
@@ -411,6 +415,14 @@ export const mm = {
     minutesLeft: "{n} မိနစ် ကျန်သည်",
     playEpisodeA11y: "{action}၊ {title}၊ ရာသီ {s} အပိုင်း {e}",
     episodeA11y: "အပိုင်း {n}၊ {title}",
+    playCode: "{code} ကြည့်ရန်",
+    continueCode: "{code} ဆက်ကြည့်ရန်",
+    episodeShort: "အပိုင်း {n}",
+    seasonCountOne: "ရာသီ 1 ခု",
+    seasonCount: "ရာသီ {n} ခု",
+    showAll: "အပိုင်း {n} ပိုင်းလုံး ကြည့်ရန်",
+    moreRow: "သရုပ်ဆောင်၊ အသေးစိတ်နှင့် မှတ်ချက်များ",
+    type: "ဇာတ်လမ်းတွဲအမျိုးအစား",
   },
   books: {
     title: "စာအုပ်များ",
