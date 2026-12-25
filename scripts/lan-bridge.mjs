@@ -3,10 +3,13 @@
 import { createServer, connect, isIPv4 } from "node:net";
 import { createSocket } from "node:dgram";
 import { once } from "node:events";
+import { networkInterfaces } from "node:os";
 import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 
-export async function localAddress() {
+const PRIVATE_LAN = /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/;
+
+async function routedAddress() {
   const route = createSocket("udp4");
   try {
     // Ask the OS for the interface of its default route without sending data.
@@ -18,8 +21,26 @@ export async function localAddress() {
   }
 }
 
+/**
+ * The address a phone on the same Wi-Fi can use. A VPN takes over the default
+ * route and its address is no use to the phone, so a private address on a real
+ * adapter (en0, en1 … on a Mac) wins over the route's.
+ */
+export function pickLanAddress(routed, interfaces) {
+  const adapters = Object.entries(interfaces)
+    .filter(([name]) => /^en\d+$/.test(name))
+    .flatMap(([, addresses]) => addresses ?? [])
+    .filter(({ family, internal, address }) => family === "IPv4" && !internal && PRIVATE_LAN.test(address))
+    .map(({ address }) => address);
+  return adapters.includes(routed) ? routed : (adapters[0] ?? routed);
+}
+
+export async function localAddress() {
+  return pickLanAddress(await routedAddress().catch(() => undefined), networkInterfaces());
+}
+
 export async function startLanBridge(host) {
-  if (!isIPv4(host) || !/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host)) {
+  if (!isIPv4(host) || !PRIVATE_LAN.test(host)) {
     throw new Error("A private LAN IPv4 address is needed for the phone connection.");
   }
   const clients = new Set();
