@@ -1101,9 +1101,6 @@ export const en = {
     title: "Categories",
     count: "{n} categories",
     countOne: "1 category",
-    /** Movie-only counts: the API has no per-category series count. */
-    moviesCount: "{n} movies",
-    moviesCountOne: "1 movie",
     moreCategories: "More categories",
     searchA11y: "Search",
     empty: "No categories yet",

@@ -18,10 +18,13 @@ import { GlassBarBackground, GlassScrollFeed, GlassTarget, useGlassBar } from "@
 import { Chip } from "@/components/common/Chip";
 import { Skeleton } from "@/components/common/Skeleton";
 import { MediaCardSkeleton } from "@/components/common/MediaCard";
-import { MovieRow } from "@/components/movie/MovieRow";
+import { MediaRail } from "@/components/movie/MediaRail";
+import { movieCardContent, seriesCardContent } from "@/components/movie/mediaItems";
 import { RailEndTile } from "@/components/movie/LandscapeRail";
 import { useCategories } from "@/hooks/useCategories";
 import { useMovies } from "@/hooks/useMovies";
+import { useSeriesList } from "@/hooks/useSeries";
+import { actorCreditsCaption } from "@/utils/actorCredits";
 import { useDockClearance } from "@/hooks/useDockClearance";
 import { useLanguage } from "@/localization/LanguageProvider";
 import { theme, withAlpha } from "@/theme";
@@ -29,6 +32,7 @@ import type { MediaDetailParamList, MainTabParamList } from "@/navigation/types"
 import type { TranslationShape } from "@/localization/translations";
 import type { Category } from "@/types/category";
 import type { Movie } from "@/types/movie";
+import type { SeriesListItem } from "@/types/series";
 
 type Props = CompositeScreenProps<
   NativeStackScreenProps<MediaDetailParamList, "Browse">,
@@ -52,22 +56,27 @@ type Row =
 
 const keyExtractor = (row: Row) => row.key;
 
-function moviesCountLabel(t: TranslationShape, n: number): string {
-  return n === 1 ? t.browse.moviesCountOne : t.browse.moviesCount.replace("{n}", String(n));
+/** Movies and series together — what decides a category's place on this page. */
+const titleCount = (category: Category) => category.movieCount + (category.seriesCount ?? 0);
+
+/** "1 movie · 2 series" — the same words as the credits under a person's name. */
+function titlesLabel(t: TranslationShape, { movieCount, seriesCount }: Category): string {
+  return actorCreditsCaption(t, { movieCount, seriesCount: seriesCount ?? 0 });
 }
 
 /**
  * Every category (GET /categories), as Browse.dc.html draws it: the title and
- * count, a chip per category, then the categories with the most movies as a
- * banner over a shelf of their titles, and the rest as two-up tiles.
+ * count, a chip per category, then the categories with the most titles (and at
+ * least one movie) as a banner over a shelf of their titles, and the rest as
+ * two-up tiles.
  *
  * Categories carry no artwork, so each banner and tile shows its newest
  * title's art. A banner reads it off its own shelf (GET /movies?categoryId=
  * &limit=10 — the same key the category page and the title pages' Similar
  * rows use); a tile asks for one title (limit=1). Both are ordinary cached
  * queries owned by the row, and the list is virtualized, so only rows near
- * the screen ever ask. Counts are movie-only: the API has no series count
- * per category.
+ * the screen ever ask. A category's count, shelf and art take in its series
+ * too.
  */
 export function BrowseScreen({ navigation }: Props) {
   const { t } = useLanguage();
@@ -80,7 +89,7 @@ export function BrowseScreen({ navigation }: Props) {
   const listRef = useAnimatedRef<FlatList<Row>>();
 
   const ordered = useMemo(
-    () => [...(categoriesQuery.data ?? [])].sort((a, b) => b.movieCount - a.movieCount || a.name.localeCompare(b.name)),
+    () => [...(categoriesQuery.data ?? [])].sort((a, b) => titleCount(b) - titleCount(a) || a.name.localeCompare(b.name)),
     [categoriesQuery.data],
   );
   const rows = useMemo<Row[]>(() => {
@@ -103,6 +112,10 @@ export function BrowseScreen({ navigation }: Props) {
     [navigation],
   );
   const openMovie = useCallback((movie: Movie) => navigation.navigate("MovieDetails", { movieId: movie.id }), [navigation]);
+  const openSeries = useCallback(
+    (series: SeriesListItem) => navigation.navigate("SeriesDetails", { seriesId: series.id }),
+    [navigation],
+  );
   /**
    * The search button opens the Media tab's search screen. `initial: false`
    * builds the tab's root under it when the tab has never been opened (this
@@ -129,7 +142,14 @@ export function BrowseScreen({ navigation }: Props) {
     ({ item }: ListRenderItemInfo<Row>) => {
       switch (item.kind) {
         case "featured":
-          return <FeaturedCategory category={item.category} onOpenCategory={openCategory} onOpenMovie={openMovie} />;
+          return (
+            <FeaturedCategory
+              category={item.category}
+              onOpenCategory={openCategory}
+              onOpenMovie={openMovie}
+              onOpenSeries={openSeries}
+            />
+          );
         case "moreHeading":
           return (
             <ThemedText variant="section" accessibilityRole="header" style={styles.moreHeading}>
@@ -263,16 +283,38 @@ const FeaturedCategory = memo(function FeaturedCategory({
   category,
   onOpenCategory,
   onOpenMovie,
+  onOpenSeries,
 }: {
   category: Category;
   onOpenCategory: (category: Category) => void;
   onOpenMovie: (movie: Movie) => void;
+  onOpenSeries: (series: SeriesListItem) => void;
 }) {
   const { t } = useLanguage();
   const shelfQuery = useMovies({ categoryId: category.id, limit: ROW_LIMIT });
+  const seriesQuery = useSeriesList(
+    { categoryId: category.id, limit: ROW_LIMIT },
+    { enabled: (category.seriesCount ?? 0) > 0 },
+  );
   const movies = useMemo(() => shelfQuery.data?.items ?? [], [shelfQuery.data]);
   const art = movies[0] ? (movies[0].coverUrl ?? movies[0].posterUrl) : null;
-  const countLabel = moviesCountLabel(t, category.movieCount);
+  const countLabel = titlesLabel(t, category);
+  // The category's newest movies, then its newest series.
+  const shelf = useMemo(
+    () => [
+      ...movies.map((movie) => ({
+        key: movie.id,
+        ...movieCardContent(movie, { markNew: true }),
+        onPress: () => onOpenMovie(movie),
+      })),
+      ...(seriesQuery.data?.items ?? []).map((show) => ({
+        key: show.id,
+        ...seriesCardContent(show, t.series.episodeCount.replace("{n}", String(show.episodeCount))),
+        onPress: () => onOpenSeries(show),
+      })),
+    ],
+    [movies, seriesQuery.data, t, onOpenMovie, onOpenSeries],
+  );
   const open = useCallback(() => onOpenCategory(category), [onOpenCategory, category]);
   const seeAll = useMemo(
     () => (
@@ -320,14 +362,12 @@ const FeaturedCategory = memo(function FeaturedCategory({
       </PressableScale>
 
       <View style={styles.shelf}>
-        <MovieRow
+        <MediaRail
           title=""
-          movies={movies}
-          onPressMovie={onOpenMovie}
+          items={shelf}
           loading={shelfQuery.isLoading}
           cardWidth={RAIL_CARD}
-          endTile={movies.length > 0 ? seeAll : null}
-          markNew
+          endTile={shelf.length > 0 ? seeAll : null}
         />
       </View>
     </FadeInView>
@@ -343,11 +383,16 @@ const CategoryTile = memo(function CategoryTile({
   onPress: (category: Category) => void;
 }) {
   const { t } = useLanguage();
-  // No movies → nothing to borrow art from, and no request.
+  // No titles → nothing to borrow art from, and no request. A series lends it
+  // only when there is no movie to.
   const artQuery = useMovies({ categoryId: category.id, limit: 1 }, { enabled: category.movieCount > 0 });
-  const top = artQuery.data?.items[0];
+  const seriesArtQuery = useSeriesList(
+    { categoryId: category.id, limit: 1 },
+    { enabled: category.movieCount === 0 && (category.seriesCount ?? 0) > 0 },
+  );
+  const top = artQuery.data?.items[0] ?? seriesArtQuery.data?.items[0];
   const art = top ? (top.coverUrl ?? top.posterUrl) : null;
-  const countLabel = moviesCountLabel(t, category.movieCount);
+  const countLabel = titlesLabel(t, category);
 
   return (
     <PressableScale

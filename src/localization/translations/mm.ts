@@ -865,8 +865,6 @@ export const mm = {
     title: "အမျိုးအစားများ",
     count: "အမျိုးအစား {n} ခု",
     countOne: "အမျိုးအစား ၁ ခု",
-    moviesCount: "ရုပ်ရှင် {n} ကား",
-    moviesCountOne: "ရုပ်ရှင် ၁ ကား",
     moreCategories: "အခြား အမျိုးအစားများ",
     searchA11y: "ရှာဖွေရန်",
     empty: "အမျိုးအစားများ မရှိသေးပါ",

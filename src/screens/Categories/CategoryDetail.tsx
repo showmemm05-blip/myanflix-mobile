@@ -83,7 +83,12 @@ export function CategoryDetailScreen({ route, navigation }: Props) {
   const { t } = useLanguage();
   const grid = usePosterGrid();
   const dockClearance = useDockClearance();
-  const [tab, setTab] = useState<Tab>("movies");
+  const [pickedTab, setTab] = useState<Tab | null>(null);
+  const categoryQuery = useCategory(categoryId);
+  const category = categoryQuery.data;
+  /** A category holding only series opens on Series: its Movies side is empty. */
+  const seriesOnly = !!category && category.movieCount === 0 && (category.seriesCount ?? 0) > 0;
+  const tab: Tab = pickedTab ?? (seriesOnly ? "series" : "movies");
   const [movieFilters, setMovieFilters] = useState<MovieFilters>(createMovieFilters);
   const [seriesFilters, setSeriesFilters] = useState<SeriesFilters>(createSeriesFilters);
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -93,8 +98,6 @@ export function CategoryDetailScreen({ route, navigation }: Props) {
   const glass = useGlassBar();
   const listRef = useAnimatedRef<FlatList<GridItem>>();
   useScrollOffset(listRef, glass.scrollY);
-  const categoryQuery = useCategory(categoryId);
-  const category = categoryQuery.data;
 
   /**
    * The server filters movies by category, so every page is all this genre.
